@@ -1,0 +1,207 @@
+---
+title: "What a hidden Markov model is"
+subtitle: "Two assumptions, three sets of numbers, and a way to simulate data that behave like the real thing."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The idea
+
+Imagine someone behind a curtain with two loaded dice. They roll one die several times in a row, occasionally swap to the other, and call out only the numbers. You want to know how each die is loaded, how often they swap, and which die produced each number.
+
+The die in use is the **hidden state**. The number called out is the **observation**. The swapping rule is a **Markov chain**.
+
+{{< include ../assets/diagrams/_hmm-dag.qmd >}}
+
+## The definition
+
+::: {#def-hmm}
+### Hidden Markov model
+A hidden Markov model for $\bx = (x_1,\dots,x_n)$ has hidden states $\bz=(z_1,\dots,z_n)$, with each $z_t\in\{1,\dots,m\}$, and two assumptions.
+
+1. **The states form a Markov chain.** The next state depends on the past only through the present state:
+$$\Prob(z_{t+1}=j \mid z_1,\dots,z_t) = \Prob(z_{t+1}=j\mid z_t=i) = \gamma_{ij}.$$
+2. **Observations are conditionally independent.** Given the current state, $x_t$ depends on nothing else:
+$$p(x_t\mid \bz, x_1,\dots,x_{t-1}) = p(x_t \mid z_t).$$
+:::
+
+For the earthquake counts we use a Poisson distribution in each state:
+
+$$
+x_t \mid z_t = j \;\sim\; \Pois(\lambda_j), \qquad p_j(x) = \frac{\lambda_j^{x} e^{-\lambda_j}}{x!}.
+$$ {#eq-emission}
+
+Multiplying the pieces gives the **complete-data likelihood**, the joint probability of states and observations:
+
+$$
+p(\bx,\bz\mid\bth) \;=\; \underbrace{\delta_{z_1}}_{\text{start}}\;\underbrace{\prod_{t=2}^{n}\gamma_{z_{t-1}z_t}}_{\text{moves}}\;\underbrace{\prod_{t=1}^{n}p_{z_t}(x_t)}_{\text{observations}} .
+$$ {#eq-complete}
+
+Remember @eq-complete. If the states were known, estimation would be trivial: average the counts in each state, and count the moves. EM and Gibbs sampling both work by filling in the states so that this easy problem can be used.
+
+### The three sets of numbers
+
+| Object | Size | Constraint | Free parameters |
+|---|---|---|---|
+| Means $\lam$ | $m$ | $\lambda_j > 0$ | $m$ |
+| Transition matrix $\Gam$ | $m\times m$ | rows sum to 1 | $m(m-1)$ |
+| Initial distribution $\del$ | $m$ | sums to 1 | $0$ here, because we fix it |
+
+A two-state model has four free parameters: $\lambda_1$, $\lambda_2$, $\gamma_{12}$ and $\gamma_{21}$. A three-state model has nine.
+
+::: {.callout-important}
+## Our convention for the initial distribution
+One series contains one starting state, so it says almost nothing about $\del$. Two choices are common: fix it (we use $\delta_j = 1/m$), or set it to the stationary distribution of $\Gam$. We fix it, because this keeps the Gibbs sampler exact. [Chapter 3](03-direct-ml.qmd) also fits the stationary version to match published values.
+:::
+
+## Reading a transition matrix
+
+$$
+\Gam = \begin{pmatrix} 0.93 & 0.07\\ 0.12 & 0.88\end{pmatrix}
+$$
+
+Row 1 says: from state 1, stay with probability 0.93 and move to state 2 with probability 0.07. Two useful facts follow.
+
+**How long does a regime last?** The time spent in state $i$ before leaving is geometric, with mean $1/(1-\gamma_{ii})$. Here state 1 lasts $1/0.07\approx 14$ years on average, and state 2 about $1/0.12\approx 8$ years.
+
+**What fraction of time is spent in each state?** The stationary distribution $\del^\ast$ solves $\del^\ast\Gam=\del^\ast$ with entries summing to one. For two states,
+
+$$
+\delta^\ast_1=\frac{\gamma_{21}}{\gamma_{12}+\gamma_{21}},\qquad \delta^\ast_2=\frac{\gamma_{12}}{\gamma_{12}+\gamma_{21}} .
+$$
+
+```{r stationary}
+```
+
+```{r}
+Gamma <- matrix(c(0.93, 0.07, 0.12, 0.88), 2, byrow = TRUE)
+stationary_dist(Gamma)
+```
+
+::: {.callout-note collapse="true"}
+## Why that one-line solve works
+We need $\del^\ast(\mathbf I-\Gam)=\mathbf 0$ and $\del^\ast\mathbf 1=1$. Let $\mathbf U$ be the matrix of ones. Since $\del^\ast\mathbf U=\mathbf 1^\top$ whenever the entries sum to one, adding the two gives $\del^\ast(\mathbf I-\Gam+\mathbf U)=\mathbf 1^\top$. For an irreducible chain this matrix is invertible, so one linear solve finishes the job.
+:::
+
+## What the model can explain
+
+Two features of the earthquake series defeat independent Poisson counts. An HMM produces both.
+
+**Overdispersion.** With stationary weights $\delta^\ast_j$ and mean $\mu=\sum_j\delta_j^\ast\lambda_j$,
+
+$$
+\Var(x_t) \;=\; \mu \;+\; \sum_{j}\delta^\ast_j(\lambda_j-\mu)^2 \;\ge\; \mu .
+$$ {#eq-overdispersion}
+
+The first term is Poisson noise. The second is the extra spread from switching between regimes.
+
+**Autocorrelation.** For two states, let $\rho = 1-\gamma_{12}-\gamma_{21}$. Then
+
+$$
+\operatorname{Corr}(x_t,x_{t+k}) \;=\; \frac{\delta^\ast_1\delta^\ast_2(\lambda_2-\lambda_1)^2}{\Var(x_t)}\; \rho^{k},
+$$ {#eq-acf}
+
+which decays geometrically. Sticky states give $\rho$ close to 1 and long memory.
+
+## Simulate it
+
+Simulation is the best way to understand a model, and it is how we later check that an estimator recovers the truth.
+
+```{r simulate}
+```
+
+```{r}
+#| label: fig-sim
+#| fig-cap: "One simulated series of 200 points. Background bands show the true hidden state, which would be invisible in practice."
+#| fig-height: 3.9
+set.seed(12)
+sim <- simulate_hmm(200, lambda = c(15, 26), Gamma)
+df <- data.frame(t = 1:200, x = sim$x, z = factor(sim$z))
+ggplot(df, aes(t, x)) +
+  geom_tile(aes(y = 22, height = 50, fill = z), alpha = 0.14) +
+  geom_line(colour = "#8b9bad") +
+  geom_point(aes(colour = z), size = 1.7) +
+  scale_colour_manual(
+    values = state_col,
+    aesthetics = c("fill", "colour"),
+    name = "Hidden state"
+  ) +
+  coord_cartesian(ylim = c(0, 45), expand = FALSE) +
+  labs(x = "Time", y = "Count")
+```
+
+Now compare the theory with the real series. The dots below are the earthquake autocorrelations, and the line is @eq-acf evaluated at fitted parameters from [Chapter 3](03-direct-ml.qmd).
+
+```{r}
+#| label: fig-acf
+#| fig-cap: "Sample autocorrelation of the earthquake counts (points) against the two-state HMM (line). Independent counts would sit inside the shaded band."
+#| fig-height: 3.6
+fit <- fit_direct(x, 2)
+d <- stationary_dist(fit$Gamma)
+mu <- sum(d * fit$lambda)
+rho <- 1 - fit$Gamma[1, 2] - fit$Gamma[2, 1]
+extra <- prod(d) * diff(fit$lambda)^2
+acf_df <- data.frame(
+  k = 1:15,
+  sample = acf(x, 15, plot = FALSE)$acf[-1],
+  model = extra / (mu + extra) * rho^(1:15)
+)
+ggplot(acf_df, aes(k)) +
+  annotate(
+    "rect",
+    xmin = 0.5,
+    xmax = 15.5,
+    ymin = -1.96 / sqrt(n),
+    ymax = 1.96 / sqrt(n),
+    fill = rule,
+    alpha = 0.6
+  ) +
+  geom_line(aes(y = model), colour = state_col[["1"]], linewidth = 1.1) +
+  geom_point(aes(y = sample), size = 2.6) +
+  labs(x = "Lag in years", y = "Autocorrelation")
+```
+
+The model reproduces the slow decay, though it sits a little below the data at short lags. [Chapter 12](12-decoding-checking.qmd) shows that a third state closes that gap.
+
+## Other observation models
+
+Only @eq-emission changes when the data change. The rest of this section carries over unchanged.
+
+| Data | Emission $p_j(x)$ | Typical use |
+|---|---|---|
+| Counts | $\Pois(\lambda_j)$, negative binomial | Events, claims, epidemics |
+| Real values | $\N(\mu_j,\sigma_j^2)$, Student $t$ | Returns, sensor readings |
+| Categories | A probability table | Text, DNA, speech symbols |
+| Positive values | $\Ga(a_j,b_j)$ | Rainfall, waiting times |
+| Vectors | Multivariate normal, products of marginals | Animal movement, multi-channel signals |
+
+## The three classic questions
+
+Rabiner's tutorial [-@rabiner1989] organised the field around three questions, and it is still a good outline.
+
+1. **Evaluation.** How probable are the data for given parameters? See [Chapter 2](02-likelihood.qmd).
+2. **Decoding.** Which hidden states best explain the data? See [Chapter 12](12-decoding-checking.qmd).
+3. **Learning.** Which parameters fit the data? See Chapters 3 to 11.
+
+::: {.callout-tip}
+## Check yourself
+1. If $\gamma_{11}=0.98$, how long does state 1 last on average?
+2. Set $\gamma_{12}=1-\gamma_{21}$. What happens to $\rho$, and what model do you have now?
+
+<details><summary>Answers</summary>
+
+1. $1/0.02 = 50$ time steps.
+2. $\rho=0$, so all autocorrelation vanishes. Both rows of $\Gam$ are equal, the states are independent draws, and the HMM has become an ordinary [mixture model](../bayes/09-mixtures.qmd).
+
+</details>
+:::
+
+## Further reading
+
+The model goes back to @baumpetrie1966. For book-length treatments see @zucchini2016 (applied, with R), @cappe2005 (theory) and @fruhwirth2006 (Bayesian).
+
+::: {#refs}
+:::

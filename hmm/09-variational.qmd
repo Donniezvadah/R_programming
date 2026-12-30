@@ -1,0 +1,212 @@
+---
+title: "Variational Bayes"
+subtitle: "Stop sampling. Choose a simple family of distributions and find the member closest to the posterior."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fit <- fit_direct(x, 2)
+```
+
+## The idea
+
+MCMC describes the posterior by visiting it. **Variational Bayes** (VB) turns the same problem into optimisation. Pick a family of tractable distributions $q$, and move $q$ until it is as close as possible to the posterior. The result arrives in a fraction of a second, but it is an approximation, and no amount of extra computing makes it exact.
+
+@beal2003 developed the method for HMMs in detail. @blei2017 give a modern review.
+
+## The bound
+
+Write $\bth=(\lam,\Gam)$. For any distribution $q(\bth,\bz)$,
+
+$$
+\log p(\bx)=\underbrace{\E_q\!\left[\log\frac{p(\bx,\bz,\bth)}{q(\bth,\bz)}\right]}_{\text{ELBO}(q)}+\underbrace{\KL\{q(\bth,\bz)\,\|\,p(\bth,\bz\mid\bx)\}}_{\ge 0}.
+$$ {#eq-elbo}
+
+::: {.proof}
+Substitute $p(\bx)=p(\bx,\bz,\bth)/p(\bth,\bz\mid\bx)$, multiply and divide by $q$, and take the expectation of the log under $q$.
+:::
+
+The left side is fixed. So raising the **evidence lower bound** (ELBO) must shrink the KL divergence, and we never need the intractable $\log p(\bx)$ to do it. As a bonus, the ELBO is a lower bound on the marginal likelihood, which helps compare models.
+
+## The approximation
+
+We assume the parameters and the states are independent under $q$:
+
+$$
+q(\bth,\bz)=q(\bz)\;\prod_j q(\lambda_j)\;\prod_i q(\Gam_{i\cdot}).
+$$ {#eq-meanfield}
+
+This is the *only* assumption. We do not assume the states are independent of each other: $q(\bz)$ stays a full Markov chain. This is why it is called **structured** mean field.
+
+## The updates
+
+For a factorised $q$, the best factor given the others is
+
+$$
+\log q^\ast(\text{block})=\E_{\text{other blocks}}\bigl[\log p(\bx,\bz,\bth)\bigr]+\text{const}.
+$$ {#eq-cavi}
+
+Cycling through the blocks is **coordinate ascent variational inference** (CAVI). Conjugacy makes every update familiar.
+
+**Parameters.** The same families as in [Gibbs](07-gibbs.qmd), with expected counts in place of sampled ones:
+
+$$
+\begin{aligned}
+q(\lambda_j)&=\Ga(A_j,B_j), & A_j&=a+\sum_tu_t(j)\,x_t,\quad B_j=b+\sum_tu_t(j),\\
+q(\Gam_{i\cdot})&=\Dir(D_{i1},\dots,D_{im}), & D_{ij}&=\alpha+V_{ij}.
+\end{aligned}
+$$ {#eq-vb-params}
+
+**States.** Forward–backward with *geometric-mean* parameters, where $\psi$ is the digamma function:
+
+$$
+\begin{aligned}
+\log\tilde\gamma_{ij}&=\E_q[\log\gamma_{ij}]=\psi(D_{ij})-\psi\Bigl(\sum_kD_{ik}\Bigr),\\
+\log\tilde p_j(x)&=\E_q[\log p_j(x)]=x\,\{\psi(A_j)-\log B_j\}-\frac{A_j}{B_j}-\log x!
+\end{aligned}
+$$ {#eq-vb-states}
+
+The rows of $\tilde\Gam$ sum to less than one. That is correct: the shortfall is a penalty for uncertainty.
+
+::: {.algorithm}
+Variational Bayes for a Poisson HMM
+
+1. Initialise $u_t(j)$ and $V_{ij}$ by smoothing at rough parameter values.
+2. Update $A_j,B_j,D_{ij}$ with @eq-vb-params.
+3. Compute $\tilde\Gam$ and $\tilde p_j$ with @eq-vb-states. Run forward–backward to refresh $u_t(j)$ and $V_{ij}$.
+4. Compute the ELBO: the log normaliser from step 3 minus $\sum_j\KL\{q(\lambda_j)\|\pi\}+\sum_i\KL\{q(\Gam_{i\cdot})\|\pi\}$.
+5. Repeat until the ELBO stops rising.
+:::
+
+The three algorithms form a family:
+
+| | States | Parameters |
+|---|---|---|
+| EM | Expected | Point estimate |
+| Variational Bayes | Expected | Whole distribution |
+| Gibbs | Sampled | Sampled |
+
+## Code
+
+```{r cavi}
+```
+
+The forward–backward routine is a general version that accepts rows that do not sum to one.
+
+```{r smooth-generic}
+```
+
+```{r}
+time <- system.time(vb <- fit_vb(x, 2))[["elapsed"]]
+c(
+  iterations = length(vb$elbo),
+  seconds = time,
+  elbo = tail(vb$elbo, 1),
+  never_decreases = all(diff(vb$elbo) > -1e-9)
+)
+vb[c("A", "B", "D")]
+```
+
+## How good is the approximation?
+
+Compare the VB posterior with a long Gibbs run, which we can treat as exact.
+
+```{r}
+#| label: fig-vb
+#| fig-cap: "Variational posterior (red) against 40,000 Gibbs draws (blue). The centres are close, but the variational curves are too narrow, most clearly for the means."
+#| fig-height: 5
+#| code-fold: true
+set.seed(1)
+g <- hmm_gibbs(x, fit$lambda, fit$Gamma, 40000, 2000)
+gd <- data.frame(
+  lambda1 = g$lambda[, 1],
+  lambda2 = g$lambda[, 2],
+  gamma12 = g$Gamma[1, 2, ],
+  gamma21 = g$Gamma[2, 1, ]
+)
+f <- list(
+  \(v) dgamma(v, vb$A[1], vb$B[1]),
+  \(v) dgamma(v, vb$A[2], vb$B[2]),
+  \(v) dbeta(v, vb$D[1, 2], vb$D[1, 1]),
+  \(v) dbeta(v, vb$D[2, 1], vb$D[2, 2])
+)
+cv <- do.call(
+  rbind,
+  lapply(1:4, \(k) {
+    v <- seq(quantile(gd[[k]], .0005), quantile(gd[[k]], .9985), length = 300)
+    data.frame(
+      par = factor(names(par_lab)[k], names(par_lab), par_lab),
+      v,
+      d = f[[k]](v)
+    )
+  })
+)
+ggplot(long(gd), aes(value)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 70, fill = "#a9c0e0") +
+  geom_line(data = cv, aes(v, d), colour = state_col[["2"]], linewidth = 1.1) +
+  facet_wrap(~par, scales = "free", labeller = label_parsed) +
+  labs(x = NULL, y = "Density")
+```
+
+```{r}
+sd_vb <- c(
+  sqrt(vb$A) / vb$B,
+  sapply(1:2, \(i) {
+    p <- vb$D[i, 3 - i]
+    s <- sum(vb$D[i, ])
+    sqrt(p * (s - p) / (s^2 * (s + 1)))
+  })
+)
+knitr::kable(
+  data.frame(
+    Parameter = c("$\\lambda_1$", "$\\lambda_2$", "$\\gamma_{12}$", "$\\gamma_{21}$"),
+    mv = c(vb$lambda, vb$Gamma[1, 2], vb$Gamma[2, 1]),
+    mg = colMeans(gd),
+    sv = sd_vb,
+    sg = sapply(gd, sd),
+    r = sd_vb / sapply(gd, sd)
+  ),
+  digits = 3,
+  row.names = FALSE,
+  escape = FALSE,
+  col.names = c(
+    "Parameter",
+    "Mean, VB",
+    "Mean, Gibbs",
+    "SD, VB",
+    "SD, Gibbs",
+    "SD ratio"
+  ),
+  caption = "Variational Bayes underestimates posterior spread."
+)
+```
+
+The standard deviations are `r round(100 * (1 - max(sd_vb / sapply(gd, sd))))`% to `r round(100 * (1 - min(sd_vb / sapply(gd, sd))))`% too small. This is not bad luck. VB minimises $\KL(q\,\|\,p)$, which punishes $q$ heavily for placing mass where $p$ has none, and only mildly for missing mass that $p$ has. So $q$ plays safe and shrinks inside the posterior. Assuming that $\bth$ and $\bz$ are independent makes it worse.
+
+::: {.callout-warning}
+## When to trust it
+Use VB for point estimates, decoding, screening many models, and starting values for MCMC. Do not use its intervals for a scientific claim without checking them against MCMC on at least a subset of the data.
+:::
+
+## Other optimisation-based approximations
+
+**Laplace.** Fit a normal at the posterior mode, with covariance from the inverse Hessian. It is the approach of [Chapter 3](03-direct-ml.qmd) with a prior added.
+
+**Stochastic variational inference.** For very long series, update from short random sub-chains with a decreasing step size. @foti2014 show how to buffer the ends of each sub-chain, so that cutting the series does not bias the result.
+
+**Black-box variational inference.** Choose any $q$ and estimate gradients of the ELBO by Monte Carlo. Stan's `variational` method works this way on the marginal posterior.
+
+## Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| Very fast, deterministic | Biased, with no way to remove the bias |
+| Clear convergence criterion (the ELBO) | Underestimates uncertainty |
+| ELBO supports model comparison | Finds only one mode |
+| Scales to long series | New models need new derivations |
+
+## References
+
+::: {#refs}
+:::

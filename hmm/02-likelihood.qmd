@@ -1,0 +1,213 @@
+---
+title: "The likelihood"
+subtitle: "A sum over a hundred million trillion trillion paths, computed in a few microseconds. Every method in this section rests on it."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The problem
+
+We observe $\bx$ but not $\bz$, so the likelihood sums the complete-data likelihood over every possible path:
+
+$$
+L(\bth) \;=\; p(\bx\mid\bth) \;=\; \sum_{z_1=1}^{m}\cdots\sum_{z_n=1}^{m} \delta_{z_1}p_{z_1}(x_1)\prod_{t=2}^{n}\gamma_{z_{t-1}z_t}\,p_{z_t}(x_t).
+$$ {#eq-bigsum}
+
+For two states and 107 years that is $2^{107}\approx 1.6\times10^{32}$ terms. Direct summation is hopeless.
+
+## The forward algorithm
+
+The way out is to notice that different paths share most of their work. Define the **forward probabilities**
+
+$$
+\alpha_t(j) \;=\; p(x_1,\dots,x_t,\; z_t=j\mid\bth).
+$$
+
+To be in state $j$ at time $t$, the chain must have been in some state $i$ at time $t-1$. Summing over $i$ gives a recursion:
+
+$$
+\begin{aligned}
+\alpha_1(j)&=\delta_j\,p_j(x_1) &&\text{start}\\
+\alpha_t(j)&=\Bigl[\sum_{i=1}^{m}\alpha_{t-1}(i)\,\gamma_{ij}\Bigr]p_j(x_t) &&\text{for }t=2,\dots,n\\
+L(\bth)&=\sum_{j=1}^m\alpha_n(j) &&\text{finish}
+\end{aligned}
+$$ {#eq-forward}
+
+Each step costs $m^2$ multiplications, so the whole likelihood costs $O(nm^2)$. For the earthquakes that is about 430 multiplications in place of $10^{32}$.
+
+In matrix form, with $\mathbf P(x)=\operatorname{diag}\{p_1(x),\dots,p_m(x)\}$,
+
+$$
+L(\bth)=\del\,\mathbf P(x_1)\,\Gam\,\mathbf P(x_2)\,\Gam\cdots\Gam\,\mathbf P(x_n)\,\mathbf 1 .
+$$
+
+::: {.proof}
+Split on the previous state and apply the two HMM assumptions:
+$$
+\begin{aligned}
+\alpha_t(j) &= \sum_i p(x_1,\dots,x_{t-1},z_{t-1}=i)\;\Prob(z_t=j\mid z_{t-1}=i)\;p(x_t\mid z_t=j)\\
+&=\sum_i \alpha_{t-1}(i)\,\gamma_{ij}\,p_j(x_t).
+\end{aligned}
+$$
+The Markov property removes $x_1,\dots,x_{t-1}$ from the second factor, and conditional independence removes everything but $z_t$ from the third.
+:::
+
+```{=html}
+<div data-viz="trellis" data-mode="forward"></div>
+```
+
+## Scaling: the step you must not skip
+
+Written literally, the recursion looks like this.
+
+```{r loglik-naive}
+```
+
+It works for the earthquakes. It fails on longer series, because $\alpha_t$ shrinks exponentially until it falls below the smallest number a computer can store, about $10^{-308}$.
+
+```{r}
+Gamma <- matrix(c(0.93, 0.07, 0.12, 0.88), 2, byrow = TRUE)
+set.seed(1)
+long_x <- simulate_hmm(600, c(15, 26), Gamma)$x
+c(
+  short = loglik_naive(x, c(15, 26), Gamma, c(.5, .5)),
+  long = loglik_naive(long_x, c(15, 26), Gamma, c(.5, .5))
+)
+```
+
+The long series returns `-Inf`. The fix is to normalise at every step and keep the constants. Let $\phi_t(j)=\Prob(z_t=j\mid x_1,\dots,x_t)$ be the **filtered probability**. Then
+
+$$
+\begin{aligned}
+c_t&=\sum_{j}\Bigl[\sum_i\phi_{t-1}(i)\,\gamma_{ij}\Bigr]p_j(x_t), &&\text{scaling constant}\\
+\phi_t(j)&=\frac1{c_t}\Bigl[\sum_i\phi_{t-1}(i)\,\gamma_{ij}\Bigr]p_j(x_t), &&\text{filtered probability}\\
+\log L(\bth)&=\sum_{t=1}^n\log c_t . &&\text{log-likelihood}
+\end{aligned}
+$$ {#eq-scaled}
+
+The constants have a meaning: $c_t=p(x_t\mid x_1,\dots,x_{t-1})$ is the one-step-ahead forecast probability of what actually happened. The log-likelihood is the model's total score for forecasting its own data.
+
+```{r forward}
+```
+
+```{r}
+f <- forward(x, c(15, 26), Gamma, c(.5, .5))
+c(
+  scaled = f$loglik,
+  naive = loglik_naive(x, c(15, 26), Gamma, c(.5, .5)),
+  long = forward(long_x, c(15, 26), Gamma, c(.5, .5))$loglik
+)
+```
+
+The two versions agree on the short series, and the scaled one also handles the long one. Missing values cost nothing extra: skip the multiplication by $p_j(x_t)$, as the `is.na` line does.
+
+::: {.callout-warning}
+## Two different numerical dangers
+Scaling cures underflow *across* time. The subtraction of `max(lp)` cures underflow *within* one time point, when an outlier makes every $p_j(x_t)$ tiny at once. You need both.
+:::
+
+## The backward pass
+
+The filter uses data up to time $t$. EM, HMC and state estimation need probabilities given *all* the data. These come from a backward sweep. Write
+
+$$
+u_t(j)=\Prob(z_t=j\mid\bx),\qquad v_t(i,j)=\Prob(z_t=i,z_{t+1}=j\mid\bx).
+$$
+
+Starting from $u_n=\phi_n$, work backwards for $t=n-1,\dots,1$:
+
+$$
+v_t(i,j)=\phi_t(i)\,\gamma_{ij}\,\frac{u_{t+1}(j)}{\sum_k\phi_t(k)\gamma_{kj}},\qquad u_t(i)=\sum_j v_t(i,j).
+$$ {#eq-smooth}
+
+::: {.proof}
+Given $z_{t+1}$, the state $z_t$ is independent of the future observations. So
+$$
+\Prob(z_t=i\mid z_{t+1}=j,\bx)=\Prob(z_t=i\mid z_{t+1}=j,x_1,\dots,x_t)=\frac{\phi_t(i)\gamma_{ij}}{\sum_k\phi_t(k)\gamma_{kj}}
+$$
+by Bayes' theorem. Multiply by $\Prob(z_{t+1}=j\mid\bx)=u_{t+1}(j)$.
+:::
+
+Older texts write this with backward probabilities $\beta_t(j)$. The version in @eq-smooth gives the same answer, needs no second set of scaling constants, and reappears in [Chapter 7](07-gibbs.qmd) as the rule for sampling paths.
+
+```{r backward}
+```
+
+```{r}
+#| label: fig-filter-smooth
+#| fig-cap: "Probability of the high-activity state. The filter only knows the past, so it reacts late and jumps. The smoother sees the whole series."
+#| fig-height: 3.9
+s <- smooth_states(x, c(15, 26), Gamma, c(.5, .5))
+df <- data.frame(
+  year = earthquakes$year,
+  p = c(s$phi[, 2], s$u[, 2]),
+  kind = rep(c("Filtered: data so far", "Smoothed: all the data"), each = n)
+)
+ggplot(df, aes(year, p, colour = kind)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = unname(state_col[c("3", "1")]), name = NULL) +
+  labs(x = NULL, y = "Pr(state 2)")
+```
+
+## The same thing in C++
+
+A sampler calls the likelihood tens of thousands of times, so we move it to C++. The logic is identical line for line. If this is your first C++, read [the Rcpp track](../rcpp/01-first-function.qmd) alongside.
+
+```{Rcpp cpp-forward, eval=FALSE}
+```
+
+```{r}
+bench::mark(
+  R = forward(x, c(15, 26), Gamma, c(.5, .5))$loglik,
+  cpp = hmm_loglik(x, c(15, 26), Gamma)
+)[, c("expression", "median", "itr/sec")]
+```
+
+`bench::mark` also confirms that both return the same number, because it stops with an error if results differ.
+
+## What the surface looks like
+
+```{r}
+#| label: fig-surface
+#| fig-cap: "Log-likelihood over the two means, with transition probabilities held at their estimates. The two peaks are mirror images: swapping the labels of the states changes nothing."
+#| fig-height: 5
+#| fig-width: 7
+#| out-width: "80%"
+g <- expand.grid(l1 = seq(9, 34, length = 90), l2 = seq(9, 34, length = 90))
+Gs <- matrix(c(0.9, 0.1, 0.1, 0.9), 2)
+g$ll <- mapply(function(a, b) hmm_loglik(x, c(a, b), Gs), g$l1, g$l2)
+ggplot(g, aes(l1, l2, z = ll)) +
+  geom_contour_filled(
+    breaks = max(g$ll) - c(300, 60, 30, 15, 8, 4, 2, 0.5, 0),
+    show.legend = FALSE
+  ) +
+  scale_fill_manual(values = colorRampPalette(c("#f1f5f9", "#2456a6"))(8)) +
+  geom_abline(linetype = 2, colour = muted) +
+  coord_equal(expand = FALSE) +
+  labs(x = expression(lambda[1]), y = expression(lambda[2]))
+```
+
+This picture explains much of what follows. The surface has **several peaks**, so an optimiser needs good starting values. And the peaks are **symmetric**, so a sampler can switch the labels of the states ([Chapter 5](05-bayesian.qmd)).
+
+::: {.callout-tip}
+## Check yourself
+1. How many multiplications does the forward algorithm need for $m=5$ and $n=10{,}000$?
+2. What does $c_t$ measure, and what would a very small $c_t$ tell you?
+
+<details><summary>Answers</summary>
+
+1. About $nm^2 = 250{,}000$.
+2. It is the forecast probability of $x_t$ given the past. A very small value flags an observation the model finds surprising, which is the idea behind the residuals in [Chapter 12](12-decoding-checking.qmd).
+
+</details>
+:::
+
+## Further reading
+
+The recursions are due to @baum1970. @rabiner1989 is the classic exposition, and @zucchini2016 covers scaling and missing data in detail.
+
+::: {#refs}
+:::

@@ -1,0 +1,213 @@
+---
+title: "Direct maximisation of the likelihood"
+subtitle: "Hand the forward algorithm to a general-purpose optimiser. It is short, flexible and gives standard errors, once the constraints are out of the way."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The idea
+
+We can evaluate $\log L(\bth)$ in microseconds, so why not let an optimiser climb it? One obstacle stands in the way. Optimisers propose any real number, while our parameters are constrained: $\lambda_j>0$, $\gamma_{ij}\ge 0$, and every row of $\Gam$ sums to one.
+
+The answer is to optimise over **working parameters** that can take any real value, and transform back.
+
+## Removing the constraints
+
+For the means, take logs. For the transition matrix, compare each entry with the diagonal entry of its row:
+
+$$
+\eta_j=\log\lambda_j,\qquad \tau_{ij}=\log\frac{\gamma_{ij}}{\gamma_{ii}}\quad(i\ne j).
+$$ {#eq-working}
+
+Stack them into one vector, $\mathbf w=(\boldsymbol\eta,\boldsymbol\tau)$.
+
+The inverse map is an exponential and a softmax across each row:
+
+$$
+\lambda_j=e^{\eta_j},\qquad \gamma_{ij}=\frac{e^{\tau_{ij}}}{1+\sum_{k\ne i}e^{\tau_{ik}}},\qquad \gamma_{ii}=\frac{1}{1+\sum_{k\neq i}e^{\tau_{ik}}}.
+$$ {#eq-natural}
+
+Any real vector now gives a valid model. HMC uses the same transformation in [Chapter 8](08-hmc.qmd).
+
+```{r transforms}
+```
+
+A round trip should return what we started with.
+
+```{r}
+G <- matrix(c(0.8, 0.15, 0.05, 0.1, 0.7, 0.2, 0.02, 0.08, 0.9), 3, byrow = TRUE)
+w <- to_working(c(10, 20, 30), G)
+round(w, 3)
+all.equal(to_natural(w, 3), list(lambda = c(10, 20, 30), Gamma = G))
+```
+
+## The algorithm
+
+::: {.algorithm}
+Direct maximum likelihood
+
+1. Choose starting values $\lam^{(0)},\Gam^{(0)}$ and map them to $\mathbf w^{(0)}$ with @eq-working.
+2. Minimise $-\log L\{\bth(\mathbf w)\}$ over $\mathbf w$ with a quasi-Newton routine, using the scaled forward algorithm.
+3. Map the minimiser back with @eq-natural to get $\hat\bth$.
+4. Take the Hessian $\mathbf H$ at the minimum. Then $\mathbf H^{-1}$ approximates the covariance matrix of $\hat{\mathbf w}$.
+5. Repeat from several starting points and keep the best.
+:::
+
+```{r start-values}
+```
+
+```{r direct-ml}
+```
+
+```{r}
+fit <- fit_direct(x, m = 2)
+fit[c("lambda", "Gamma", "loglik")]
+```
+
+The model finds a quiet regime averaging about 15 major earthquakes a year and an active one averaging about 26.
+
+### Does it match the published answer?
+
+@zucchini2016 fit these data with the initial distribution set to the stationary distribution of $\Gam$. With `stationary = TRUE` we should reproduce their minimised negative log-likelihoods of 342.3183 for two states and 329.4603 for three.
+
+```{r}
+s2 <- fit_direct(x, 2, stationary = TRUE)
+s3 <- fit_direct(x, 3, stationary = TRUE)
+sprintf("%.4f", c(two = -s2$loglik, three = -s3$loglik))
+round(s3$lambda, 3)
+```
+
+Both agree to four decimal places. Checks like this are worth the two minutes they take.
+
+## Standard errors
+
+Maximum likelihood theory extends to HMMs. Under regularity conditions the estimator is consistent [@leroux1992] and asymptotically normal [@bickel1998]:
+
+$$
+\hat{\mathbf w}\;\approx\;\N\bigl(\mathbf w,\;\mathbf H^{-1}\bigr),\qquad \mathbf H=-\nabla^2\log L\big|_{\hat{\mathbf w}} .
+$$
+
+There are two ways to turn this into intervals for the natural parameters.
+
+**Transform the endpoints.** Build the interval for $\eta_j$ or $\tau_{ij}$ and transform its ends. This respects the constraints. With two states, $\gamma_{12}=\operatorname{logit}^{-1}(\tau_{12})$, so it is easy.
+
+**Delta method.** For a general function $g(\mathbf w)$, $\Var\{g(\hat{\mathbf w})\}\approx\nabla g^\top\mathbf H^{-1}\nabla g$. It is symmetric, so it can stray outside $(0,1)$ for probabilities.
+
+```{r}
+se <- sqrt(diag(solve(fit$hessian)))
+back <- list(exp, exp, plogis, plogis)
+wald <- t(sapply(1:4, function(k) back[[k]](fit$w[k] + c(0, -1.96, 1.96) * se[k])))
+dimnames(wald) <- list(
+  c("lambda1", "lambda2", "gamma12", "gamma21"),
+  c("estimate", "2.5%", "97.5%")
+)
+round(wald, 3)
+```
+
+::: {.callout-warning}
+## When the Hessian misleads
+Transition probabilities often sit near 0 or 1, where the likelihood is skewed and a normal approximation is poor. If an estimate reaches the boundary, the Hessian can be singular. Use the bootstrap, or go Bayesian.
+:::
+
+### The parametric bootstrap
+
+Simulate new series from the fitted model, refit each one, and look at the spread of the estimates.
+
+```{r}
+#| label: boot
+#| cache: false
+set.seed(2025)
+boot <- t(replicate(400, {
+  y <- simulate_hmm(n, fit$lambda, fit$Gamma, c(.5, .5))$x
+  b <- tryCatch(
+    fit_em(y, 2, start = fit[c("lambda", "Gamma")], tol = 1e-5),
+    error = \(e) NULL
+  )
+  if (is.null(b)) {
+    return(rep(NA, 4))
+  }
+  o <- order(b$lambda)
+  c(b$lambda[o], b$Gamma[o[1], o[2]], b$Gamma[o[2], o[1]])
+}))
+boot <- as.data.frame(na.omit(boot))
+names(boot) <- names(par_lab)
+round(t(sapply(boot, quantile, c(.025, .5, .975))), 3)
+```
+
+```{r}
+#| label: fig-boot
+#| fig-cap: "Bootstrap distributions (bars) against the normal approximation mapped back to the natural scale (line). The means are nearly normal; the switching probabilities are clearly skewed."
+#| fig-height: 5.2
+#| code-fold: true
+curve_df <- do.call(
+  rbind,
+  lapply(1:4, function(k) {
+    q <- fit$w[k] + seq(-3.4, 3.4, length = 200) * se[k]
+    v <- back[[k]](q)
+    jac <- if (k <= 2) v else v * (1 - v)
+    data.frame(
+      par = factor(names(par_lab)[k], names(par_lab), par_lab),
+      v,
+      d = dnorm(q, fit$w[k], se[k]) / jac
+    )
+  })
+)
+ggplot(long(boot), aes(value)) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    bins = 36,
+    fill = "#b9c9e2",
+    colour = "white"
+  ) +
+  geom_line(data = curve_df, aes(v, d), colour = state_col[["2"]], linewidth = 1) +
+  facet_wrap(~par, scales = "free", labeller = label_parsed) +
+  labs(x = NULL, y = "Density")
+```
+
+## Local maxima
+
+The likelihood has several peaks, so the starting point matters more as $m$ grows. Here are 60 random starts for a four-state model.
+
+```{r}
+#| label: fig-starts
+#| fig-cap: "Final log-likelihood from 60 random starting points, sorted. Many runs stop at inferior peaks."
+#| fig-height: 3.6
+set.seed(7)
+runs <- replicate(60, {
+  st <- list(lambda = sort(runif(4, 6, 36)), Gamma = {
+    g <- matrix(runif(16), 4) + diag(4) * 3
+    g / rowSums(g)
+  })
+  tryCatch(fit_direct(x, 4, start = st)$loglik, error = \(e) NA)
+})
+r <- sort(runs)
+ggplot(data.frame(i = seq_along(r), r), aes(i, r)) +
+  geom_hline(yintercept = max(r), linetype = 2, colour = muted) +
+  geom_point(aes(colour = r > max(r) - 0.01), size = 2.6, show.legend = FALSE) +
+  scale_colour_manual(values = c("#a9b8c8", state_col[["1"]])) +
+  labs(x = "Run, sorted by result", y = "Log-likelihood reached")
+```
+
+`r sum(r > max(r) - 0.01)` of `r length(r)` runs found the best value. The practical rule is simple: use many starts, and spread the initial means across the quantiles of the data.
+
+## Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| Any model whose likelihood you can compute, including covariates and constraints | Sensitive to starting values |
+| Standard errors come almost free | Normal approximation fails near boundaries |
+| Fast convergence close to the peak | Numerical gradients are slow for large $m$ |
+| Handles missing data without changes | Gives a point, not a distribution |
+
+::: {.callout-tip}
+## In practice
+For serious problems, supply the exact gradient. [Chapter 8](08-hmc.qmd) derives it, and the same function works in `optim` or `nlm`. The package **depmixS4** [@visser2010] wraps much of this chapter for many emission families.
+:::
+
+## References
+
+::: {#refs}
+:::

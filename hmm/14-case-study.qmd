@@ -1,0 +1,416 @@
+---
+title: "Case study: calm and turbulent markets"
+subtitle: "A complete Bayesian analysis from first plot to final paragraph: seven years of daily returns, a normal HMM, and a sampler you now know how to write."
+---
+
+```{r}
+#| include: false
+source(file.path(rprojroot::find_root("_quarto.yml"), "assets/theme.R"))
+hmm_dir <- file.path(rprojroot::find_root("_quarto.yml"), "hmm/code")
+source(file.path(rprojroot::find_root("_quarto.yml"), "assets/read_chunks.R"))
+read_slash_chunks(file.path(hmm_dir, "hmm_normal.cpp"))
+Rcpp::sourceCpp(file.path(hmm_dir, "hmm_normal.cpp"))
+```
+
+The previous chapters used one small series of counts. Here we change the data, the emission distribution and the question, and go through every step of a real analysis. The full code is in [hmm_normal.cpp](code/hmm_normal.cpp).
+
+## The question
+
+Financial markets have quiet months and violent weeks. A single standard deviation describes neither. **Is it useful to think of volatility as switching between a few hidden regimes, and does that improve forecasts of risk?**
+
+## 1. Look at the data
+
+R includes daily closing prices of the German DAX index from 1991 to 1998. We work with percentage log returns, $y_t=100\log(P_t/P_{t-1})$.
+
+```{r}
+price <- as.numeric(EuStockMarkets[, "DAX"])
+day <- as.numeric(time(EuStockMarkets))[-1]
+y <- 100 * diff(log(price))
+n <- length(y)
+kurtosis <- function(v) mean((v - mean(v))^4) / mean((v - mean(v))^2)^2
+c(
+  days = n,
+  mean = mean(y),
+  sd = sd(y),
+  kurtosis = kurtosis(y),
+  worst = min(y),
+  best = max(y)
+) |>
+  round(2)
+```
+
+```{r}
+#| label: fig-returns
+#| fig-cap: "Three facts to explain. Top: large moves cluster in time. Bottom left: returns themselves are almost uncorrelated. Bottom right: their absolute values are correlated for weeks. Shaded bands are 95% limits for independent data."
+#| fig-height: 5.6
+#| code-fold: true
+ac <- function(v, t) data.frame(k = 1:30, r = acf(v, 30, plot = FALSE)$acf[-1], t)
+bars <- function(d) {
+  ggplot(d, aes(k, r)) +
+    annotate(
+      "rect",
+      xmin = 0,
+      xmax = 31,
+      ymin = -1.96 / sqrt(n),
+      ymax = 1.96 / sqrt(n),
+      fill = rule
+    ) +
+    geom_col(width = .6, fill = state_col[["1"]]) +
+    coord_cartesian(ylim = c(-.08, .25)) +
+    labs(x = "Lag in days", y = "Autocorrelation", subtitle = d$t[1])
+}
+ggplot(data.frame(day, y), aes(day, y)) +
+  geom_line(linewidth = .35) +
+  labs(x = NULL, y = "Daily return, %") +
+  (bars(ac(y, "Returns")) + bars(ac(abs(y), "Absolute returns"))) +
+  plot_layout(ncol = 1, heights = c(1.1, 1))
+```
+
+A kurtosis of `r round(kurtosis(y), 1)`, against 3 for a normal distribution, says that extreme days are far too common for one normal. The autocorrelation of $|y_t|$ says that volatility has memory. An HMM can produce both.
+
+## 2. Write down the model
+
+$$
+\begin{aligned}
+y_t\mid z_t=j&\sim\N(\mu_j,\sigma_j^2),\\
+\Prob(z_{t+1}=j\mid z_t=i)&=\gamma_{ij},\\
+\mu_j\sim\N(0,1),\qquad \sigma_j^2&\sim\operatorname{InvGamma}(2.5,1),\qquad \Gam_{i\cdot}\sim\Dir(A_{i1},\dots,A_{im}).
+\end{aligned}
+$$ {#eq-normal-hmm}
+
+Every prior is a statement about daily returns in percent, so each can be defended.
+
+| Prior | What it says |
+|---|---|
+| $\mu_j\sim\N(0,1)$ | An average daily move beyond ±2% would be astonishing |
+| $\sigma_j^2\sim\operatorname{InvGamma}(2.5,1)$ | Daily volatility is probably between 0.4% and 1.6% |
+| $A_{ii}=20,\;A_{ij}=1$ | Regimes last weeks, not hours: the prior mean of $\gamma_{ii}$ is about 0.95 |
+
+The last line is the "sticky" idea of [Chapter 11](11-other-methods.qmd#infinite-hidden-markov-models), applied to a finite model.
+
+```{r}
+s2 <- 1 / rgamma(1e5, 2.5, 1) # check the claim about volatility
+round(quantile(sqrt(s2), c(.05, .5, .95)), 2)
+```
+
+## 3. Derive what changes
+
+Only the emission changed, so only step 4 of the [Gibbs sampler](07-gibbs.qmd) changes. Drawing the states and the transition rows is exactly as before. With $n_j$ the number of days in state $j$,
+
+$$
+\begin{aligned}
+\mu_j\mid\cdot&\sim\N\!\left(\frac{\sum_{t:z_t=j}y_t/\sigma_j^2}{1/s_0^2+n_j/\sigma_j^2},\;\frac{1}{1/s_0^2+n_j/\sigma_j^2}\right),\\
+\sigma_j^2\mid\cdot&\sim\operatorname{InvGamma}\Bigl(a+\frac{n_j}2,\;b+\frac12\sum_{t:z_t=j}(y_t-\mu_j)^2\Bigr).
+\end{aligned}
+$$ {#eq-normal-fc}
+
+Both come from the conjugate table in [Learning from data](../bayes/01-foundations.qmd#conjugate-pairs).
+
+```{Rcpp normal-emission, eval=FALSE}
+```
+
+```{Rcpp normal-gibbs, eval=FALSE}
+```
+
+The states are sorted by $\sigma_j$ before each draw is stored. We name regimes by their *volatility*, because their means barely differ.
+
+## 4. Fit and diagnose
+
+```{r}
+prior <- function(m, stay = 20) {
+  A <- matrix(1, m, m)
+  diag(A) <- stay
+  A
+}
+set.seed(2025)
+fit <- lapply(1:4, \(c) hmm_gibbs_normal(y, prior(2), n_iter = 5000, warmup = 1000))
+
+as_table <- function(f) {
+  cbind(
+    mu1 = f$mu[, 1],
+    mu2 = f$mu[, 2],
+    sigma1 = f$sd[, 1],
+    sigma2 = f$sd[, 2],
+    gamma11 = f$Gamma[1, 1, ],
+    gamma22 = f$Gamma[2, 2, ]
+  )
+}
+d <- posterior::as_draws_array(aperm(simplify2array(lapply(fit, as_table)), c(1, 3, 2)))
+knitr::kable(
+  posterior::summarise_draws(
+    d,
+    "mean",
+    "sd",
+    ~ quantile(.x, c(.025, .975)),
+    "rhat",
+    "ess_bulk"
+  ),
+  digits = c(0, 3, 3, 3, 3, 3, 0),
+  caption = "Four chains of 5,000 draws, started from scattered variances."
+)
+```
+
+All $\widehat R$ values are 1.00 and the smallest effective sample size is `r format(round(min(posterior::summarise_draws(d)$ess_bulk), -2), big.mark = ",")`, so we may read the results.
+
+## 5. What are the regimes?
+
+Translate the parameters into quantities people care about. Each is a function of the draws, so each comes with an interval.
+
+```{r}
+all <- as.data.frame(do.call(rbind, lapply(fit, as_table)))
+stat2 <- with(all, (1 - gamma11) / (2 - gamma11 - gamma22)) # long-run share of regime 2
+q <- \(v, k = 2) {
+  sprintf(
+    paste0("%.", k, "f (%.", k, "f, %.", k, "f)"),
+    median(v),
+    quantile(v, .025),
+    quantile(v, .975)
+  )
+}
+knitr::kable(
+  data.frame(
+    Quantity = c(
+      "Mean daily return, %",
+      "Daily volatility, %",
+      "Annualised volatility, %",
+      "Expected duration, days",
+      "Share of time, %"
+    ),
+    Calm = with(
+      all,
+      c(
+        q(mu1),
+        q(sigma1),
+        q(sigma1 * sqrt(260), 1),
+        q(1 / (1 - gamma11), 0),
+        q(100 * (1 - stat2), 0)
+      )
+    ),
+    Turbulent = with(
+      all,
+      c(
+        q(mu2),
+        q(sigma2),
+        q(sigma2 * sqrt(260), 1),
+        q(1 / (1 - gamma22), 0),
+        q(100 * stat2, 0)
+      )
+    )
+  ),
+  caption = "The two regimes: posterior medians with 95% credible intervals."
+)
+```
+
+In the turbulent regime the market is about twice as volatile. We can also ask directly whether average returns are lower there: the posterior probability that $\mu_2<\mu_1$ is `r round(mean(all$mu2 < all$mu1), 2)`.
+
+## 6. When was the market turbulent?
+
+```{r}
+#| label: fig-regimes
+#| fig-cap: "Top: the index, coloured by the more probable regime. Bottom: the posterior probability of the turbulent regime on each day, with parameter uncertainty averaged out."
+#| fig-height: 5.4
+#| code-fold: true
+p2 <- rowMeans(sapply(fit, \(f) f$occupancy[, 2]))
+g <- data.frame(
+  day,
+  price = price[-1],
+  p2,
+  run = cumsum(c(1, diff(p2 > .5) != 0)),
+  s = factor(1 + (p2 > .5))
+)
+seg <- data.frame(
+  x = head(day, -1),
+  xe = day[-1],
+  y0 = head(g$price, -1),
+  y1 = g$price[-1],
+  s = g$s[-1]
+)
+(ggplot(seg) +
+  geom_segment(aes(x, y0, xend = xe, yend = y1, colour = s), linewidth = .8) +
+  scale_colour_manual(
+    values = state_col,
+    labels = c("Calm", "Turbulent"),
+    name = NULL
+  ) +
+  labs(x = NULL, y = "DAX")) /
+  (ggplot(g, aes(day, p2)) +
+    geom_area(fill = "#f0d3da") +
+    geom_line(colour = state_col[["2"]], linewidth = .4) +
+    labs(x = NULL, y = "Pr(turbulent)")) +
+  plot_layout(heights = c(1.5, 1))
+```
+
+The probability is usually close to 0 or 1, so the two regimes are well separated. Most turbulent spells are short. The longest, from the summer of 1997 to early 1998, coincides with the Asian financial crisis.
+
+## 7. Does the model fit?
+
+Simulate 1,000 new series from the posterior and check the features we set out to explain, for two and for three regimes.
+
+```{r}
+#| label: fig-ppc
+#| fig-cap: "Posterior predictive checks. Bars: simulated series. Red line: the DAX. Clustering is the autocorrelation of |y| at lag 5. The model explains the clustering but not the most extreme day."
+#| fig-height: 5
+#| code-fold: true
+set.seed(1)
+fit3 <- hmm_gibbs_normal(y, prior(3), 5000, 2000)
+simulate <- function(mu, sd, G) {
+  m <- length(mu)
+  z <- integer(n)
+  z[1] <- sample.int(m, 1)
+  u <- runif(n)
+  cg <- t(apply(G, 1, cumsum))
+  for (t in 2:n) {
+    z[t] <- 1L + sum(u[t] > cg[z[t - 1], -m])
+  }
+  rnorm(n, mu[z], sd[z])
+}
+feat <- \(v) c(kurtosis(v), acf(abs(v), 5, plot = FALSE)$acf[6], min(v))
+nm <- c("Kurtosis", "Clustering", "Worst day, %")
+ppc <- do.call(
+  rbind,
+  lapply(list(fit[[1]], fit3), \(f) {
+    S <- t(sapply(seq(1, 5000, 5), \(s) {
+      feat(simulate(f$mu[s, ], f$sd[s, ], f$Gamma[,, s]))
+    }))
+    data.frame(
+      v = c(S),
+      k = factor(rep(nm, each = nrow(S)), nm),
+      m = paste(ncol(f$mu), "regimes")
+    )
+  })
+)
+obs <- data.frame(v = feat(y), k = factor(nm, nm))
+ggplot(ppc, aes(v)) +
+  geom_histogram(bins = 40, fill = "#a9c0e0", colour = "white", linewidth = .15) +
+  geom_vline(
+    data = obs,
+    aes(xintercept = v),
+    colour = state_col[["2"]],
+    linewidth = 1.1
+  ) +
+  facet_grid(m ~ k, scales = "free_x") +
+  labs(x = NULL, y = "Simulated series")
+```
+
+```{r}
+c(
+  series_with_a_day_this_bad = sum(ppc$v[ppc$k == nm[3]] <= min(y)),
+  series_simulated = sum(ppc$k == nm[3])
+)
+c(kurtosis = kurtosis(y), without_worst_day = kurtosis(y[-which.min(y)])) |> round(1)
+```
+
+The model reproduces the persistence of volatility. It fails in the extreme tail: none of the 2,000 simulated series contains a day as bad as `r round(min(y), 1)`%. That single day, during the failed coup in Moscow in August 1991, also accounts for much of the excess kurtosis. No model of slowly changing regimes will anticipate such an event, though a Student $t$ emission would make it less surprising. The honest conclusion is that this model is good for ordinary turbulence and too optimistic about catastrophes.
+
+## 8. Does it predict?
+
+This is the real test. Estimate the parameters on the first 1,200 days only. Then move through the remaining `r n - 1200` days, forecasting each one from the past alone. The filter updates every day; the parameters stay fixed.
+
+```{Rcpp normal-predict, eval=FALSE}
+```
+
+```{r}
+#| label: tbl-forecast
+#| tbl-cap: "Forecasts of 659 unseen days. A higher log score is better. A well-calibrated 5% limit is broken on 5% of days."
+set.seed(7)
+train <- 1:1200
+test <- 1201:n
+score <- function(m) {
+  # pool four chains, 250 draws from each
+  p <- lapply(1:4, function(c) {
+    f <- hmm_gibbs_normal(y[train], prior(m), 4000, 1000)
+    k <- seq(1, 4000, 16)
+    hmm_predict_normal(y, f$mu[k, ], f$sd[k, ], f$Gamma[,, k])
+  })
+  mean_of <- \(name, f = identity) Reduce(`+`, lapply(p, \(q) f(q[[name]]))) / 4
+  list(
+    log_score = log(mean_of("log_score", exp)),
+    cdf = mean_of("cdf"),
+    state = mean_of("state")
+  )
+}
+pred <- lapply(2:4, score)
+base <- list(
+  log_score = dnorm(y, mean(y[train]), sd(y[train]), log = TRUE),
+  cdf = pnorm(y, mean(y[train]), sd(y[train]))
+)
+res <- t(sapply(c(list(base), pred), function(p) {
+  gap <- p$log_score[test] - pred[[1]]$log_score[test] # against the two-regime model
+  c(
+    sum(p$log_score[test]),
+    sum(gap),
+    sd(gap) * sqrt(length(gap)),
+    100 * mean(p$cdf[test] < .05),
+    100 * mean(p$cdf[test] < .01)
+  )
+}))
+knitr::kable(
+  data.frame(Model = c("One normal, no regimes", paste(2:4, "regimes")), res),
+  digits = 1,
+  col.names = c(
+    "Model",
+    "Log score",
+    "Difference from two regimes",
+    "Standard error",
+    "Below 5% limit, % of days",
+    "Below 1% limit, % of days"
+  )
+)
+```
+
+Two things stand out.
+
+**Regimes help a great deal.** The log score improves by about `r round(res[2, 1] - res[1, 1])` points. The single normal sets its risk limits far too close: its 1% limit is broken on `r round(res[1, 5], 1)`% of days, against `r round(res[2, 5], 1)`% for two regimes.
+
+**More regimes do not help.** The scores for three and four regimes are within about one standard error of the score for two. On grounds of simplicity, two is the sensible choice.
+
+```{r}
+#| label: fig-var
+#| fig-cap: "The unseen days with one-day-ahead 5% limits. The HMM limit (blue) widens when the market becomes turbulent. The constant limit (dashed) is broken again and again in the last year. Red points are days that broke the HMM limit."
+#| fig-height: 4
+#| code-fold: true
+set.seed(7)
+f <- hmm_gibbs_normal(y[train], prior(2), 4000, 1000)
+mu <- colMeans(f$mu)
+sg <- colMeans(f$sd)
+lim <- apply(pred[[1]]$state[test, ], 1, \(p) {
+  uniroot(\(v) sum(p * pnorm(v, mu, sg)) - .05, c(-15, 5))$root
+}) # at posterior means
+v <- data.frame(day = day[test], y = y[test], lim)
+ggplot(v, aes(day)) +
+  geom_line(aes(y = y), colour = "#a9b8c8", linewidth = .35) +
+  geom_hline(yintercept = qnorm(.05, mean(y[train]), sd(y[train])), linetype = 2) +
+  geom_line(aes(y = lim), colour = state_col[["1"]], linewidth = .9) +
+  geom_point(
+    data = subset(v, y < lim),
+    aes(y = y),
+    colour = state_col[["2"]],
+    size = 1.9
+  ) +
+  labs(x = NULL, y = "Daily return, %")
+```
+
+::: {.callout-important}
+## What this does not show
+The model forecasts *how much* prices may move, not *which way*. The means of the two regimes are small and uncertain. This is a statistics example, not investment advice.
+:::
+
+## 9. Write it up
+
+A methods and results paragraph for a paper might read as follows. Note what it contains: model, priors, computation, diagnostics, estimates with intervals, checks, and a limitation.
+
+> We modelled daily log returns of the DAX (1991–1998, $n=1859$) with a two-state hidden Markov model with normal emissions. Priors were $\mu_j\sim\N(0,1)$ and $\sigma_j^2\sim\operatorname{InvGamma}(2.5,1)$ on the percentage scale, with a Dirichlet prior favouring persistent regimes ($A_{ii}=20$, $A_{ij}=1$). We drew four chains of 5,000 iterations after 1,000 warm-up iterations with a Gibbs sampler that updates the state sequence jointly; all $\widehat R$ were below 1.01. Daily volatility was `r q(all$sigma1)`% in the calm regime and `r q(all$sigma2)`% in the turbulent regime (posterior median, 95% credible interval). In a holdout of 659 days the model improved the log predictive score by `r round(res[2, 1] - res[1, 1])` over a normal model with constant variance, and its 5% risk limits were exceeded on `r round(res[2, 4], 1)`% of days. Posterior predictive checks reproduced volatility clustering but not the single most extreme return.
+
+## Take it further
+
+1. **Heavier tails.** Give each day a hidden scale $w_t\sim\Ga(\nu/2,\nu/2)$ with $y_t\sim\N(\mu_j,\sigma_j^2/w_t)$. One extra line in the sampler turns the normal into a Student $t$. Does the worst day become plausible?
+2. **Four markets.** `EuStockMarkets` also holds the SMI, CAC and FTSE. Do their turbulent regimes coincide? Fit each separately first, then one HMM with a four-dimensional normal emission.
+3. **Prior sensitivity.** Repeat the analysis with $A_{ii}=1$ and $A_{ii}=100$. What changes, and what does not?
+4. **Time-varying switching.** Let $\operatorname{logit}\gamma_{12}$ depend on yesterday's $|y_t|$. The Dirichlet update no longer applies. Which sampler would you use for that block?
+
+<details><summary>Hints</summary>
+
+1. $w_t\mid\cdot\sim\Ga\bigl(\frac{\nu+1}2,\,\frac\nu2+\frac{(y_t-\mu_{z_t})^2}{2\sigma_{z_t}^2}\bigr)$. Weight each observation by $w_t$ in the sums.
+4. Metropolis within Gibbs, or a Pólya–gamma augmentation. The first is simpler.
+
+</details>

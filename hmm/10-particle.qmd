@@ -1,0 +1,231 @@
+---
+title: "Particle methods"
+subtitle: "When the forward algorithm is impossible, replace exact sums with a crowd of simulated states. Remarkably, MCMC can stay exact."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fit <- fit_direct(x, 2)
+```
+
+## Why we need them
+
+The forward algorithm works because the states are finite, so an integral over states is a sum over $m$ values. Change that and it breaks. If the hidden state is a real number, such as a volatility or a position, the model is a **state-space model** and
+
+$$
+p(z_t\mid x_{1:t})\;\propto\;p(x_t\mid z_t)\int p(z_t\mid z_{t-1})\,p(z_{t-1}\mid x_{1:t-1})\,dz_{t-1}
+$$ {#eq-filter-integral}
+
+has a closed form only in the linear Gaussian case (the Kalman filter). Particle methods, or **sequential Monte Carlo**, handle the rest. All they ask is that you can *simulate* the hidden process and *evaluate* the emission density.
+
+We demonstrate on the Poisson HMM because there we know the exact answer and can check every claim.
+
+## The bootstrap particle filter
+
+Represent the filtering distribution by $N$ simulated states, called particles, and repeat three moves [@gordon1993].
+
+```{=html}
+<div data-viz="particles"></div>
+```
+
+::: {.algorithm}
+Bootstrap particle filter
+
+1. Draw $z_1^{(i)}\sim\del$ for $i=1,\dots,N$.
+2. For $t=1,\dots,n$:
+    a. **Propagate** (if $t>1$): draw $z_t^{(i)}\sim\Prob(\cdot\mid z_{t-1}^{(i)})$.
+    b. **Weight:** $w_t^{(i)}=p(x_t\mid z_t^{(i)})$.
+    c. **Resample:** draw $N$ particles with replacement, with probability proportional to $w_t^{(i)}$.
+3. Return $\widehat L=\prod_{t=1}^n\Bigl(\frac1N\sum_{i=1}^Nw_t^{(i)}\Bigr)$.
+:::
+
+Without resampling, one particle soon carries all the weight and the rest are wasted. **Systematic resampling**, used in the code, spaces the draws evenly and adds less noise than independent draws.
+
+```{Rcpp cpp-particle, eval=FALSE}
+```
+
+## The key fact: the estimate is unbiased
+
+$$
+\E\bigl[\widehat L(\bth)\bigr]=L(\bth)\qquad\text{for every }N\ge1 .
+$$ {#eq-unbiased}
+
+Not approximately, and not only for large $N$ [see @andrieu2010]. We can test it, because we know the exact likelihood.
+
+```{r}
+#| label: fig-pf
+#| fig-cap: "Ratio of estimated to exact likelihood over 2,000 runs. Every distribution has mean 1 (dashed), and the spread shrinks as particles are added."
+#| fig-height: 3.8
+set.seed(11)
+Ns <- c(50, 200, 1000)
+r <- lapply(Ns, \(N) replicate(2000, hmm_pf(x, fit$lambda, fit$Gamma, N)) - fit$loglik)
+sapply(setNames(r, Ns), \(v) c(mean_ratio = mean(exp(v)), sd_of_log = sd(v)))
+d <- data.frame(
+  ratio = exp(unlist(r)),
+  N = factor(rep(paste(Ns, "particles"), each = 2000), paste(Ns, "particles"))
+)
+ggplot(d, aes(ratio)) +
+  geom_histogram(binwidth = 0.1, fill = state_col[["1"]], boundary = 1) +
+  geom_vline(xintercept = 1, linetype = 2, linewidth = .8, colour = state_col[["2"]]) +
+  facet_wrap(~N, scales = "free_y") +
+  coord_cartesian(xlim = c(0, 3.5)) +
+  labs(x = "Estimated / exact likelihood", y = "Runs")
+```
+
+The *log* of the estimate is biased downwards, by about half its variance. The estimate itself is not.
+
+## Particle MCMC
+
+What happens if we put the noisy estimate $\widehat L$ in place of $L$ in a [Metropolis–Hastings](06-metropolis.qmd) ratio? @andrieu2010 proved a striking result: the chain still targets the **exact** posterior, whatever the number of particles.
+
+::: {.proof}
+Let $U$ denote all the random numbers used by the filter, with density $p(U)$. Consider the extended target
+$$
+\bar\pi(\bth,U)\;\propto\;\pi(\bth)\,\widehat L(\bth;U)\,p(U).
+$$
+Integrating out $U$ and using @eq-unbiased gives $\int\bar\pi(\bth,U)\,dU\propto\pi(\bth)L(\bth)$, the exact posterior. Now propose $\bth'\sim q$ and fresh $U'\sim p$. In the Metropolis–Hastings ratio the $p(U)$ terms cancel, leaving precisely the ratio with $\widehat L$ in place of $L$. $\blacksquare$
+:::
+
+::: {.algorithm}
+Particle marginal Metropolis–Hastings (PMMH)
+
+1. Start at $\bth$ and compute $\widehat L(\bth)$ with a particle filter.
+2. Propose $\bth'$ and compute $\widehat L(\bth')$ with a *new* run of the filter.
+3. Accept with probability $\min(1,r)$, where
+    $$
+    r=\frac{\widehat L(\bth')\,\pi(\bth')}{\widehat L(\bth)\,\pi(\bth)}\cdot\frac{q(\bth\mid\bth')}{q(\bth'\mid\bth)} .
+    $$
+4. If rejected, keep $\bth$ **and its old estimate** $\widehat L(\bth)$.
+:::
+
+::: {.callout-important}
+## Do not refresh the old estimate
+Recomputing $\widehat L(\bth)$ for the current value at each iteration looks harmless, and may even mix better. It breaks the proof, and the chain no longer targets the right distribution.
+:::
+
+```{Rcpp cpp-pmmh, eval=FALSE}
+```
+
+```{r}
+set.seed(2025)
+pilot <- hmm_mh(x, fit$w, 5000, 2000, 2)$draws # proposal shape from a short pilot run
+L <- t(chol(cov(pilot))) * 1.1
+time <- system.time(pm <- hmm_pmmh(x, fit$w, L, n_iter = 40000, N = 200, m = 2))[[
+  "elapsed"
+]]
+exact <- hmm_gibbs(x, fit$lambda, fit$Gamma, 40000, 2000)
+a <- as_natural(pm$draws)
+data.frame(
+  pmmh = colMeans(a),
+  gibbs = c(
+    colMeans(exact$lambda),
+    mean(exact$Gamma[1, 2, ]),
+    mean(exact$Gamma[2, 1, ])
+  ),
+  sd_pmmh = sapply(a, sd),
+  ess = sapply(a, posterior::ess_bulk),
+  row.names = names(par_lab)
+) |>
+  round(3)
+```
+
+The answers match a sampler that uses the exact likelihood. The price was `r round(time)` seconds for `r format(round(min(sapply(a, posterior::ess_bulk)), -1), big.mark = ",")` effective draws, which is why you use PMMH only when you must.
+
+## How many particles?
+
+Too few, and a lucky overestimate of $\widehat L$ freezes the chain for hundreds of iterations. Too many, and each iteration is slow. A common guide is to choose $N$ so that the standard deviation of $\log\widehat L$ at a central parameter value is between 1 and 1.7.
+
+```{r}
+#| label: fig-pmmh-sticky
+#| fig-cap: "The same sampler with 10 and 200 particles. With too few, the chain gets stuck at overestimated values: the flat stretches."
+#| fig-height: 3.6
+#| code-fold: true
+set.seed(5)
+few <- hmm_pmmh(x, fit$w, L, 3000, 10, 2)
+d <- data.frame(
+  i = rep(1:3000, 2),
+  v = exp(c(few$draws[, 1], pm$draws[1:3000, 1])),
+  N = rep(c("10 particles", "200 particles"), each = 3000)
+)
+ggplot(d, aes(i, v)) +
+  geom_line(linewidth = .3, colour = state_col[["1"]]) +
+  facet_wrap(~N) +
+  labs(x = "Iteration", y = expression(lambda[1]))
+```
+
+## SMC samplers: particles over parameters
+
+Particles can represent parameters as well as states. An **SMC sampler** [@delmoral2006] starts with draws from the prior and moves them to the posterior through a sequence of easier targets, each a little closer to the end:
+
+$$
+\pi_k(\bth)\;\propto\;\pi(\bth)\,L(\bth)^{t_k},\qquad 0=t_0<t_1<\dots<t_K=1 .
+$$ {#eq-temper}
+
+At $t=0$ this is the prior, and at $t=1$ it is the posterior. Raising the likelihood to a small power flattens it, so particles can cross between modes early on, before the valleys deepen.
+
+::: {.algorithm}
+Tempered SMC sampler
+
+1. Draw $\bth^{(1)},\dots,\bth^{(N)}$ from the prior. Set $t=0$.
+2. **Choose** the next temperature $t'$ so that the weights $w_i=L(\bth^{(i)})^{t'-t}$ keep an effective sample size of $N/2$.
+3. **Record** the evidence factor $\frac1N\sum_iw_i$.
+4. **Resample** in proportion to $w_i$.
+5. **Move** every particle with a few Metropolis steps that target $\pi(\bth)L(\bth)^{t'}$, using the particles' own covariance as the proposal shape.
+6. Repeat from step 2 until $t=1$.
+:::
+
+The product of the factors in step 3 estimates the **marginal likelihood** $p(\bx\mid m)$, the quantity that MCMC struggles to provide. We use it in [Chapter 12](12-decoding-checking.qmd#marginal-likelihood).
+
+```{Rcpp cpp-smc, eval=FALSE}
+```
+
+```{r}
+#| label: fig-smc
+#| fig-cap: "Two thousand particles travelling from prior to posterior for the two-state model. Labels show the power applied to the likelihood. The sampler chose the temperatures itself."
+#| fig-height: 5
+set.seed(3)
+s <- hmm_smc(x, m = 2, N = 2000)
+k <- unique(round(seq(1, length(s$path), length.out = 6)))
+d <- do.call(
+  rbind,
+  lapply(k, \(i) {
+    data.frame(
+      s$path[[i]],
+      t = factor(
+        sprintf("t = %.3g", s$temperatures[i]),
+        sprintf("t = %.3g", s$temperatures[k])
+      )
+    )
+  })
+)
+ggplot(d, aes(X1, X2)) +
+  geom_abline(linetype = 2, colour = muted) +
+  geom_point(size = .5, alpha = .25, colour = state_col[["1"]]) +
+  facet_wrap(~t) +
+  coord_cartesian(xlim = c(0, 45), ylim = c(0, 60)) +
+  labs(x = expression(lambda[1]), y = expression(lambda[2]))
+```
+
+Two features make this method attractive. The particles can be processed in parallel. And because we impose $\lambda_1<\lambda_2$ from the start, every particle uses the same labels.
+
+## Relatives
+
+| Method | What it does | Reference |
+|---|---|---|
+| Particle Gibbs | A Gibbs sampler that draws the whole state path with a conditional particle filter | @andrieu2010 |
+| SMC² | Particles on parameters, each carrying its own particle filter; updates as data arrive | @chopin2013 |
+
+## Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| Works for non-linear, non-Gaussian, continuous states | Expensive |
+| Targets the exact posterior | Sticky if the estimate is noisy |
+| Only needs simulation of the hidden process | Tuning particles *and* proposal |
+| Natural for online problems | Struggles when the state has many dimensions |
+
+## References
+
+::: {#refs}
+:::

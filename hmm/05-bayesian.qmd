@@ -1,0 +1,171 @@
+---
+title: "The Bayesian hidden Markov model"
+subtitle: "Priors, the posterior, and the one trap that catches everyone: the labels of the states mean nothing."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Why go Bayesian here?
+
+Maximum likelihood returns a point. With 107 observations and transition probabilities near the edge of their range, that point hides a lot of uncertainty. A Bayesian analysis returns the whole distribution of plausible parameter values, and three things follow.
+
+- **Honest intervals.** No normal approximation is needed, so skewed parameters get skewed intervals.
+- **Uncertainty carries through.** Forecasts and decoded states average over parameter uncertainty.
+- **Regularisation.** A prior stops $\hat\gamma_{ij}$ from collapsing to exactly zero because a move happened not to occur.
+
+The cost is computation. The next five chapters are different ways to pay it.
+
+## The model
+
+{{< include ../assets/diagrams/_bayes-dag.qmd >}}
+
+$$
+\begin{aligned}
+\lambda_j &\sim \Ga(a,b), & j&=1,\dots,m,\\
+\Gam_{i\cdot} &\sim \Dir(\alpha,\dots,\alpha), & i&=1,\dots,m,\\
+z_1&\sim\text{Uniform}\{1,\dots,m\},\quad z_{t+1}\mid z_t=i\sim\Gam_{i\cdot}, \\
+x_t\mid z_t=j &\sim \Pois(\lambda_j).
+\end{aligned}
+$$ {#eq-bayes-model}
+
+Here $\Ga(a,b)$ has shape $a$, rate $b$ and mean $a/b$, and $\Gam_{i\cdot}$ is row $i$.
+
+## Choosing the priors
+
+```{r}
+#| label: fig-priors
+#| fig-cap: "The priors used in this section. Left: Gamma(2, 0.1) for each mean, spread over any plausible number of earthquakes. Right: the implied prior on a transition probability with two states, for three concentrations."
+#| code-fold: true
+#| fig-height: 3.8
+l <- data.frame(v = seq(0, 80, .2))
+l$d <- dgamma(l$v, 2, .1)
+g <- expand.grid(v = seq(.005, .995, .005), a = c(1, 2, 0.5))
+g$d <- dbeta(g$v, g$a, g$a)
+(ggplot(l, aes(v, d)) +
+  geom_area(fill = "#b9c9e2") +
+  geom_line(colour = state_col[["1"]], linewidth = 1) +
+  geom_rug(data = earthquakes, aes(count), inherit.aes = FALSE, alpha = .35) +
+  labs(x = expression(lambda[j] ~ "(ticks: data)"), y = "Prior density")) +
+  (ggplot(g, aes(v, d, colour = factor(a))) +
+    geom_line(linewidth = 1) +
+    coord_cartesian(ylim = c(0, 3)) +
+    scale_colour_manual(
+      values = unname(state_col[c(3, 1, 2)]),
+      name = expression(alpha)
+    ) +
+    labs(x = expression(gamma[ij]), y = NULL))
+```
+
+**State means.** $\Ga(2, 0.1)$ has mean 20 and standard deviation 14. It rules out absurd values and leaves the rest to the data.
+
+**Transition rows.** $\alpha=1$ is uniform over all rows. If you believe regimes persist, put extra weight on the diagonal. This is the idea behind "sticky" HMMs [@fox2011].
+
+::: {.callout-warning}
+## Never use an improper prior on the means
+If no observation is assigned to state $j$, its posterior equals its prior. With an improper prior that posterior does not integrate to one, and the whole analysis is invalid. This applies to every mixture-type model.
+:::
+
+## Two forms of the posterior
+
+There are two equivalent targets. Which one you choose determines which algorithm you can use.
+
+**Marginal posterior.** Sum the states out with the forward algorithm:
+$$
+p(\bth\mid\bx)\;\propto\;L(\bth)\,\pi(\bth).
+$$ {#eq-marginal-post}
+The unknowns are a handful of continuous parameters. Metropolis–Hastings and HMC work here.
+
+**Joint posterior.** Keep the states as unknowns:
+$$
+p(\bth,\bz\mid\bx)\;\propto\;p(\bx,\bz\mid\bth)\,\pi(\bth).
+$$ {#eq-joint-post}
+There are now $n$ extra discrete unknowns, but every conditional distribution is standard. Gibbs sampling and variational Bayes work here. Adding variables to make conditionals simple is called **data augmentation**.
+
+| | Marginal | Joint |
+|---|---|---|
+| Unknowns | $\bth$ | $\bth$ and $\bz$ |
+| Needs | $\log L(\bth)$, perhaps its gradient | Conjugate conditionals |
+| Used by | MH, HMC, Stan | Gibbs, variational Bayes |
+| Autocorrelation | Set by the proposal: high for a random walk, low for HMC | Moderate, because $\bth$ and $\bz$ move in turn |
+
+### The Jacobian
+
+MH and HMC run on the unconstrained scale $\mathbf w=(\boldsymbol\eta,\boldsymbol\tau)$ introduced in [Chapter 3](03-direct-ml.qmd). A density must be multiplied by the Jacobian of the change of variables. For $\lambda=e^\eta$ the factor is $\lambda$, and for a softmax row it is $\prod_j\gamma_{ij}$. Folding these into the priors gives a neat result:
+
+$$
+\log p(\mathbf w\mid\bx)=\log L(\bth)+\sum_j\bigl(a\,\eta_j-b\,\lambda_j\bigr)+\alpha\sum_{i,j}\log\gamma_{ij}+\text{const}.
+$$ {#eq-logpost}
+
+The Jacobian has turned $(a-1)$ into $a$ and $(\alpha-1)$ into $\alpha$. Forgetting it is the most common error in hand-written samplers.
+
+```{Rcpp cpp-target, eval=FALSE}
+```
+
+## Label switching
+
+Rename state 1 as state 2 and vice versa, permuting $\lam$ and $\Gam$ to match. The likelihood is unchanged. If the prior treats states alike, so is the posterior. So with $m$ states, every peak of the posterior appears $m!$ times, once for each way of naming the states.
+
+```{=html}
+<div data-viz="sampler" data-mode="mh" data-target="modes"></div>
+```
+
+Play this one with a small proposal, and the chain stays in one mode. Increase the proposal to about 2 and it starts to jump. In an HMM those jumps swap the labels, and the average of $\lambda_1$ over both modes describes neither state.
+
+```{r}
+#| label: fig-label
+#| fig-cap: "What label switching does to a trace. We permute the labels at random after each stretch of a real chain, which leaves the posterior unchanged. Left: raw labels. Right: after sorting by the mean."
+#| fig-height: 3.9
+#| code-fold: true
+set.seed(4)
+fit <- fit_direct(x, 2)
+g <- hmm_gibbs(x, fit$lambda, fit$Gamma, 3000, 500)$lambda
+flip <- rep(rbinom(12, 1, .5), each = 250) == 1
+raw <- g
+raw[flip, ] <- raw[flip, 2:1]
+srt <- t(apply(raw, 1, sort))
+d <- data.frame(
+  iter = rep(1:3000, 4),
+  v = c(raw, srt),
+  s = factor(rep(rep(1:2, each = 3000), 2)),
+  k = rep(c("Raw labels", "Relabelled by order"), each = 6000)
+)
+ggplot(d, aes(iter, v, colour = s)) +
+  geom_line(linewidth = .25) +
+  facet_wrap(~k) +
+  scale_colour_manual(values = state_col, name = "State label") +
+  labs(x = "Iteration", y = expression(lambda))
+```
+
+### What to do about it
+
+1. **Relabel after sampling.** Sort each draw by $\lambda$ and permute $\Gam$ to match. It is simple and works when states are separated by one parameter. We use this.
+2. **Relabel by a loss function.** Stephens [-@stephens2000] chooses the permutation of each draw that best matches a reference. Use it when no single parameter orders the states.
+3. **Constrain the prior,** for example $\lambda_1<\lambda_2<\cdots$. Stan users do this with an `ordered` type. It is valid because it keeps exactly one of the $m!$ copies.
+4. **Report only label-free quantities,** such as forecasts, or the probability that two years share a state.
+
+@jasra2005 review the problem in depth.
+
+::: {.callout-note}
+## A chain that never switches is not a virtue
+If your sampler stays in one mode, your summaries look clean, and by symmetry they are usually fine. But strictly it means the sampler has not explored the whole posterior. That matters when you compute marginal likelihoods in [Chapter 12](12-decoding-checking.qmd), where a factor of $m!$ appears.
+:::
+
+## The plan for the next chapters
+
+| Chapter | Target | Needs | Tuning |
+|---|---|---|---|
+| [6. Metropolis–Hastings](06-metropolis.qmd) | Marginal | Likelihood | Proposal covariance |
+| [7. Gibbs](07-gibbs.qmd) | Joint | Conjugacy | None |
+| [8. HMC](08-hmc.qmd) | Marginal | Gradient | Step size, path length |
+| [9. Variational Bayes](09-variational.qmd) | Joint, approximated | Conjugacy | None |
+| [10. Particle methods](10-particle.qmd) | Marginal, estimated | Simulation | Number of particles |
+
+@scott2002 and @fruhwirth2006 are the standard references on Bayesian HMMs, and @ryden2008 compares MCMC with EM in practice.
+
+## References
+
+::: {#refs}
+:::

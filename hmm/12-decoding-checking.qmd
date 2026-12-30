@@ -1,0 +1,302 @@
+---
+title: "Decoding, checking and choosing"
+subtitle: "The parameters are estimated. Now recover the hidden states, forecast, test whether the model fits, and decide how many states there should be."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fits <- lapply(1:4, \(m) fit_direct(x, m))
+fit <- fits[[2]]
+```
+
+## Which state was the system in?
+
+There are two different questions here, with different answers.
+
+**Local decoding** asks for the most probable state *at each time*, $\hat z_t=\arg\max_j u_t(j)$. It minimises the expected number of wrong states. But the resulting sequence might contain a move that the model says is impossible.
+
+**Global decoding** asks for the single most probable *path*, $\hat{\bz}=\arg\max_{\bz}\Prob(\bz\mid\bx)$. The Viterbi algorithm [@viterbi1967] finds it.
+
+### The Viterbi algorithm
+
+It is the forward algorithm with the sum replaced by a maximum. Let $\xi_t(j)$ be the log probability of the best path ending in state $j$ at time $t$:
+
+$$
+\xi_1(j)=\log\delta_j+\log p_j(x_1),\qquad
+\xi_t(j)=\max_i\bigl\{\xi_{t-1}(i)+\log\gamma_{ij}\bigr\}+\log p_j(x_t).
+$$ {#eq-viterbi}
+
+Store the maximising $i$ at each step. At the end, choose the best final state and follow the stored pointers backwards.
+
+```{=html}
+<div data-viz="trellis" data-mode="viterbi"></div>
+```
+
+```{r viterbi}
+```
+
+```{r}
+#| label: fig-decode
+#| fig-cap: "The Viterbi path through the earthquake series. Horizontal segments mark the estimated mean of the decoded state."
+#| fig-height: 4
+z <- viterbi(x, fit$lambda, fit$Gamma, c(.5, .5))
+u <- smooth_states(x, fit$lambda, fit$Gamma, c(.5, .5))$u
+c(years_in_state = table(z), differs_from_local = sum(z != max.col(u)))
+d <- data.frame(
+  earthquakes,
+  z = factor(z),
+  mean = fit$lambda[z],
+  seg = cumsum(c(1, diff(z) != 0))
+)
+ggplot(d, aes(year, count)) +
+  geom_line(colour = "#c3cedb") +
+  geom_point(aes(colour = z), size = 2.1) +
+  geom_line(aes(y = mean, group = seg, colour = z), linewidth = 1.6) +
+  scale_colour_manual(values = state_col, name = "Decoded state") +
+  labs(x = NULL, y = "Major earthquakes")
+```
+
+## Forecasting
+
+To forecast $h$ steps ahead, push the last filtered probabilities through $\Gam$ repeatedly and mix the state distributions:
+
+$$
+\Prob(x_{n+h}=x\mid\bx)=\sum_j\bigl[\boldsymbol\phi_n\Gam^h\bigr]_j\,p_j(x).
+$$ {#eq-forecast}
+
+A Bayesian forecast also averages over the posterior draws of $\bth$, which widens it honestly.
+
+```{r}
+#| label: fig-forecast
+#| fig-cap: "Forecast distributions for 1, 5 and 30 years ahead, averaged over the posterior. The forecast starts near the quiet regime and relaxes to the long-run mixture."
+#| fig-height: 3.5
+#| code-fold: true
+set.seed(1)
+g <- hmm_gibbs(x, fit$lambda, fit$Gamma, 4000, 1000)
+fc <- sapply(c(1, 5, 30), \(h) {
+  rowMeans(sapply(seq(1, 4000, 4), \(s) {
+    l <- g$lambda[s, ]
+    G <- g$Gamma[,, s]
+    p <- forward(x, l, G, c(.5, .5))$phi[n, ]
+    for (k in 1:h) {
+      p <- drop(p %*% G)
+    }
+    drop(outer(0:50, l, dpois) %*% p)
+  }))
+})
+d <- data.frame(
+  x = 0:50,
+  p = c(fc),
+  h = factor(
+    rep(c("1 year", "5 years", "30 years"), each = 51),
+    c("1 year", "5 years", "30 years")
+  )
+)
+ggplot(d, aes(x, p)) +
+  geom_col(fill = state_col[["1"]], width = .75) +
+  facet_wrap(~h) +
+  labs(x = "Earthquakes", y = "Probability")
+```
+
+## Does the model fit?
+
+Ordinary residuals do not work, because each observation has a different predictive distribution. **Pseudo-residuals** solve this [@zucchini2016]. If the model is right, the probability $\Prob(x_t\le\text{observed}\mid x_{1:t-1})$ is uniform, and pushing it through $\Phi^{-1}$ gives a standard normal. For counts, we draw uniformly between the two ends of the step:
+
+$$
+r_t=\Phi^{-1}(U_t),\qquad U_t\sim\text{Uniform}\bigl(\Prob(x_t<x\mid x_{1:t-1}),\;\Prob(x_t\le x\mid x_{1:t-1})\bigr).
+$$
+
+```{r}
+pseudo_resid <- function(x, lambda, Gamma) {
+  m <- length(lambda)
+  phi <- forward(x, lambda, Gamma, rep(1 / m, m))$phi
+  pred <- rbind(rep(1 / m, m), phi[-length(x), , drop = FALSE] %*% Gamma)
+  lo <- rowSums(pred * outer(x - 1, lambda, ppois))
+  hi <- rowSums(pred * outer(x, lambda, ppois))
+  qnorm(runif(length(x), lo, hi))
+}
+```
+
+```{r}
+#| label: fig-resid
+#| fig-cap: "Pseudo-residual checks for one, two and three states. Top: normal quantile plots. Bottom: autocorrelation, with 95% bounds. One state fails both tests badly. Two states leave a trace of lag-1 correlation. Three states pass."
+#| fig-height: 6
+#| code-fold: true
+set.seed(6)
+res <- do.call(
+  rbind,
+  lapply(1:3, \(m) {
+    data.frame(
+      r = pseudo_resid(x, fits[[m]]$lambda, fits[[m]]$Gamma),
+      m = paste(m, ifelse(m == 1, "state", "states"))
+    )
+  })
+)
+ac <- do.call(
+  rbind,
+  lapply(split(res, res$m), \(d) {
+    data.frame(k = 1:15, a = acf(d$r, 15, plot = FALSE)$acf[-1], m = d$m[1])
+  })
+)
+(ggplot(res, aes(sample = r)) +
+  geom_abline(colour = muted) +
+  geom_qq(colour = state_col[["1"]], size = 1.5) +
+  facet_wrap(~m) +
+  labs(x = "Normal quantile", y = "Pseudo-residual")) /
+  (ggplot(ac, aes(k, a)) +
+    annotate(
+      "rect",
+      xmin = 0,
+      xmax = 16,
+      ymin = -1.96 / sqrt(n),
+      ymax = 1.96 / sqrt(n),
+      fill = rule,
+      alpha = .6
+    ) +
+    geom_col(width = .55, fill = state_col[["2"]]) +
+    facet_wrap(~m) +
+    labs(x = "Lag", y = "Autocorrelation"))
+```
+
+The other check is a **posterior predictive check**: simulate replicated series from posterior draws and see whether the real series looks typical.
+
+```{r}
+#| label: fig-ppc
+#| fig-cap: "Posterior predictive checks for the two-state model. Bars: 2,000 simulated series. Red line: the real series."
+#| fig-height: 3.5
+#| code-fold: true
+set.seed(3)
+rep_s <- t(sapply(seq(1, 4000, 2), \(s) {
+  y <- simulate_hmm(n, g$lambda[s, ], g$Gamma[,, s], c(.5, .5))$x
+  c(var(y), acf(y, 1, plot = FALSE)$acf[2], max(y))
+}))
+nm <- c("Variance", "Lag-1 autocorrelation", "Maximum")
+d <- data.frame(v = c(rep_s), s = factor(rep(nm, each = nrow(rep_s)), nm))
+o <- data.frame(
+  v = c(var(x), acf(x, 1, plot = FALSE)$acf[2], max(x)),
+  s = factor(nm, nm)
+)
+ggplot(d, aes(v)) +
+  geom_histogram(bins = 22, fill = "#a9c0e0", colour = "white") +
+  geom_vline(
+    data = o,
+    aes(xintercept = v),
+    colour = state_col[["2"]],
+    linewidth = 1.1
+  ) +
+  facet_wrap(~s, scales = "free") +
+  labs(x = NULL, y = "Simulated series")
+```
+
+## How many states?
+
+### Information criteria
+
+With $p=m^2$ free parameters (since $\del$ is fixed),
+
+$$
+\text{AIC}=-2\log L+2p,\qquad \text{BIC}=-2\log L+p\log n .
+$$
+
+### Marginal likelihood
+
+The Bayesian answer compares $p(\bx\mid m)=\int L(\bth)\,\pi(\bth)\,d\bth$, which penalises complexity by itself. This integral is hard, so we compute it in two unrelated ways and check that they agree:
+
+- a **tempered SMC sampler** from [Chapter 10](10-particle.qmd#smc-samplers-particles-over-parameters), which gives the evidence as a by-product;
+- **bridge sampling** [@mengwong1996; @gronau2017] from MCMC output, explained in [Comparing models](../bayes/08-comparison.qmd).
+
+Label switching needs care here. The posterior has $m!$ mirror-image copies. We sort the states of every draw by $\lambda$, integrate over the ordered region only, and multiply by $m!$. The density must also be fully normalised, prior constants included.
+
+```{r}
+log_prior_const <- function(m, a = 2, b = .1) {
+  m * (a * log(b) - lgamma(a)) + m * lgamma(m)
+}
+sort_states <- function(w, m) {
+  p <- to_natural(w, m)
+  o <- order(p$lambda)
+  to_working(p$lambda[o], p$Gamma[o, o])
+}
+
+bridge <- function(m) {
+  s <- hmm_mh(x, fits[[m]]$w, 40000, 10000, m)$draws
+  s <- t(apply(s, 1, sort_states, m = m)) # one labelling for every draw
+  colnames(s) <- paste0("w", seq_len(ncol(s)))
+  target <- function(w, data) {
+    if (is.unsorted(w[1:m], strictly = TRUE)) {
+      return(-Inf)
+    } # ordered region only
+    hmm_log_post(w, x, m) + log_prior_const(m) + lfactorial(m)
+  }
+  lims <- setNames(rep(Inf, ncol(s)), colnames(s))
+  bridgesampling::bridge_sampler(
+    s,
+    log_posterior = target,
+    data = NULL,
+    lb = -lims,
+    ub = lims,
+    silent = TRUE
+  )$logml
+}
+set.seed(2025)
+lml_bridge <- c(NA, sapply(2:3, bridge), NA)
+runs <- sapply(1:4, \(m) replicate(5, hmm_smc(x, m, N = 2000, moves = 15)$log_evidence))
+lml <- colMeans(runs)
+round(rbind(smc = lml, mc_error = apply(runs, 2, sd) / sqrt(5), bridge = lml_bridge), 2)
+```
+
+With one state the integral has a closed form, which tests the SMC code against the truth.
+
+```{r}
+a <- 2
+b <- .1
+exact <- a *
+  log(b) -
+  lgamma(a) +
+  lgamma(a + sum(x)) -
+  (a + sum(x)) * log(b + n) -
+  sum(lfactorial(x))
+c(exact = exact, smc = lml[1]) |> round(2)
+```
+
+```{r}
+#| echo: false
+ll <- sapply(fits, `[[`, "loglik")
+p <- (1:4)^2
+bic <- -2 * ll + p * log(n)
+pr <- exp(lml - max(lml))
+pr <- pr / sum(pr)
+knitr::kable(
+  data.frame(m = 1:4, p, ll, aic = -2 * ll + 2 * p, bic, lml, pr = sprintf("%.3f", pr)),
+  digits = c(0, 0, 2, 1, 1, 2, 3),
+  align = "rrrrrrr",
+  col.names = c(
+    "States",
+    "Parameters",
+    "Log-likelihood",
+    "AIC",
+    "BIC",
+    "Log marginal likelihood",
+    "Pr(m given data)"
+  ),
+  caption = "Comparing the number of states. Posterior probabilities give equal prior weight to one, two, three and four states."
+)
+word <- c("one", "two", "three", "four")
+```
+
+One state is hopeless. AIC, BIC and the marginal likelihood all choose `r word[which.max(lml)]` states, though the data leave some room for `r word[order(-lml)[2]]`. The two-state model used throughout this section is a deliberate simplification that keeps the pictures two-dimensional.
+
+::: {.callout-important}
+## A trap worth knowing
+A tempting shortcut is to assume that a chain stays in one of the $m!$ copies, and simply add $\log m!$ to an ordinary bridge estimate. Our first version of this page did that. For three states some chains wandered into a second copy, and the estimate came out as much as 0.6 too high, with no warning. The SMC sampler disagreed, which is how we found out. **Compute important numbers in two ways.**
+:::
+
+::: {.callout-warning}
+## Do not count states mechanically
+Information criteria tend to prefer extra states when the emission family is wrong: two Poisson states can imitate one overdispersed state. Check the residuals, consider a negative binomial emission, and ask whether each state means something.
+:::
+
+## References
+
+::: {#refs}
+:::

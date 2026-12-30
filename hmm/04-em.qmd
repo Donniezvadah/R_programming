@@ -1,0 +1,175 @@
+---
+title: "The EM algorithm (Baum–Welch)"
+subtitle: "Guess the hidden states softly, estimate the parameters as if the guess were right, and repeat. The likelihood never goes down."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The idea
+
+If the hidden states were known, estimation would need no optimiser. Average the counts within each state to get $\lam$, and count the moves to get $\Gam$. We do not know the states, but for any parameter value we do know their probabilities, from [forward–backward smoothing](02-likelihood.qmd).
+
+EM alternates between the two. The **E step** computes the state probabilities. The **M step** treats them as fractional counts and takes weighted averages. @baum1970 devised this for HMMs, and @dempster1977 gave the general theory and the name.
+
+```{=html}
+<div data-viz="em"></div>
+```
+
+Try starting both means at the same value, say 20 and 20. EM cannot separate them: a symmetric start is a stationary point.
+
+## Deriving the algorithm
+
+Take logs of the complete-data likelihood. With indicators for the states and moves,
+
+$$
+\begin{aligned}
+\log p(\bx,\bz\mid\bth)={}&\sum_{j}\ind{z_1=j}\log\delta_j &&\text{start}\\
+&+\sum_{i,j}\Bigl[\sum_{t=1}^{n-1}\ind{z_t=i,\,z_{t+1}=j}\Bigr]\log\gamma_{ij} &&\text{moves from }i\text{ to }j\\
+&+\sum_{t,j}\ind{z_t=j}\log p_j(x_t). &&\text{observations}
+\end{aligned}
+$$
+
+The indicators are unknown, so we replace them with their conditional expectations at the current parameters $\bth^{(k)}$. Those expectations are the smoothed probabilities $u_t(j)$ and $v_t(i,j)$:
+
+$$
+Q(\bth\mid\bth^{(k)})=\sum_j u_1(j)\log\delta_j+\sum_{i,j}V_{ij}\log\gamma_{ij}+\sum_{t,j}u_t(j)\log p_j(x_t),
+$$ {#eq-Q}
+
+where $V_{ij}=\sum_{t=1}^{n-1}v_t(i,j)$ is the expected number of moves from $i$ to $j$.
+
+The three sums share no parameters, so each is maximised separately.
+
+**Transition matrix.** Maximise $\sum_j V_{ij}\log\gamma_{ij}$ subject to $\sum_j\gamma_{ij}=1$. A Lagrange multiplier gives the fraction of expected moves:
+
+$$
+\gamma_{ij}^{(k+1)}=\frac{V_{ij}}{\sum_{l}V_{il}} .
+$$ {#eq-mstep-gamma}
+
+**Poisson means.** The relevant terms are $\sum_t u_t(j)(x_t\log\lambda_j-\lambda_j)$. Setting the derivative to zero gives a weighted average:
+
+$$
+\lambda_j^{(k+1)}=\frac{\sum_t u_t(j)\,x_t}{\sum_t u_t(j)} .
+$$ {#eq-mstep-lambda}
+
+::: {.algorithm}
+Baum–Welch for a Poisson HMM
+
+1. Start from $\lam^{(0)},\Gam^{(0)}$.
+2. **E step.** Run the forward filter and backward smoother at $\bth^{(k)}$ to get $u_t(j)$ and $V_{ij}$.
+3. **M step.** Update $\Gam$ with @eq-mstep-gamma and $\lam$ with @eq-mstep-lambda.
+4. Stop when the log-likelihood rises by less than a tolerance. Otherwise return to step 2.
+:::
+
+## Why the likelihood never falls
+
+::: {#thm-em}
+### Monotonicity of EM
+If $Q(\bth^{(k+1)}\mid\bth^{(k)})\ge Q(\bth^{(k)}\mid\bth^{(k)})$, then $L(\bth^{(k+1)})\ge L(\bth^{(k)})$.
+:::
+
+::: {.proof}
+Since $\log p(\bx\mid\bth)=\log p(\bx,\bz\mid\bth)-\log p(\bz\mid\bx,\bth)$, take expectations over $\bz\sim p(\bz\mid\bx,\bth^{(k)})$ on both sides. The left side does not depend on $\bz$, so
+$$
+\log L(\bth)=Q(\bth\mid\bth^{(k)})-\E\bigl[\log p(\bz\mid\bx,\bth)\bigr].
+$$
+Subtract the same identity evaluated at $\bth^{(k)}$:
+$$
+\begin{aligned}
+\log L(\bth)-\log L(\bth^{(k)})
+&=\underbrace{Q(\bth\mid\bth^{(k)})-Q(\bth^{(k)}\mid\bth^{(k)})}_{\ge0\text{ by the M step}}\\
+&\quad+\underbrace{\KL\bigl\{p(\bz\mid\bx,\bth^{(k)})\,\|\,p(\bz\mid\bx,\bth)\bigr\}}_{\ge0\text{ always}}. \qquad\blacksquare
+\end{aligned}
+$$
+:::
+
+This guarantee makes a good unit test. If your log-likelihood ever decreases, there is a bug.
+
+## Code
+
+```{r em}
+```
+
+```{r}
+em <- fit_em(x, 2)
+em[c("lambda", "Gamma", "loglik")]
+c(iterations = length(em$trace), never_decreases = all(diff(em$trace) > -1e-9))
+max(abs(em$lambda - fit_direct(x, 2)$lambda))
+```
+
+EM and direct maximisation land on the same point, as they should: they climb the same hill by different routes.
+
+## How fast does it climb?
+
+```{r}
+#| label: fig-em-rate
+#| fig-cap: "Distance from the maximum on a log scale. A straight line means linear convergence: each iteration removes a fixed fraction of the remaining error."
+#| fig-height: 3.8
+starts <- list(
+  `Good start` = start_values(x, 2),
+  `Poor start` = list(lambda = c(19, 20), Gamma = matrix(.5, 2, 2))
+)
+tr <- do.call(
+  rbind,
+  lapply(names(starts), function(s) {
+    v <- fit_em(x, 2, start = starts[[s]], tol = 1e-12)$trace
+    data.frame(start = s, iter = seq_along(v) - 1, gap = max(v) - v)
+  })
+)
+ggplot(subset(tr, gap > 1e-9), aes(iter, gap, colour = start)) +
+  geom_line(linewidth = 1) +
+  scale_y_log10(labels = scales::label_log()) +
+  scale_colour_manual(values = unname(state_col[1:2]), name = NULL) +
+  labs(x = "Iteration", y = "Log-likelihood gap")
+```
+
+Convergence is linear, with a rate set by the fraction of missing information. When states overlap heavily, the data say little about them and EM crawls. A common compromise is to run EM for a few dozen iterations, then switch to a quasi-Newton method to finish.
+
+::: {.callout-warning}
+## A small step is not the same as the summit
+EM can move slowly while still far from the maximum. Watch the parameters as well as the log-likelihood, and use several starting points.
+:::
+
+## Standard errors
+
+EM does not produce them. There are three remedies:
+
+- compute the numerical Hessian of $\log L$ at the EM solution and proceed as in [Chapter 3](03-direct-ml.qmd);
+- use Louis's identity [-@louis1982], which gets the observed information from complete-data quantities;
+- use the parametric bootstrap.
+
+## Useful variants
+
+| Variant | Change | Why |
+|---|---|---|
+| MAP-EM | Add $\log\pi(\bth)$ to $Q$ | Stops probabilities collapsing to zero |
+| Generalised EM | Increase $Q$ without fully maximising it | No closed-form M step |
+| Monte Carlo EM | Estimate the E step by simulation | Intractable smoothing |
+| Viterbi training | Use the single best path in place of $u_t$ | Speed; see [Chapter 11](11-other-methods.qmd) |
+| Online EM | Update as each observation arrives | Streaming data [@cappe2011] |
+
+With our Gamma$(a,b)$ and Dirichlet$(\alpha)$ priors, MAP-EM (on the natural scale) only adds pseudo-counts:
+
+$$
+\lambda_j=\frac{a-1+\sum_tu_t(j)x_t}{b+\sum_tu_t(j)},\qquad \gamma_{ij}\propto V_{ij}+\alpha-1 .
+$$
+
+Keep these two formulas in mind. The Gibbs sampler in [Chapter 7](07-gibbs.qmd) looks almost identical, with random draws where EM takes averages.
+
+## EM or direct maximisation?
+
+| | EM | Direct |
+|---|---|---|
+| Tuning | None | Optimiser settings, scaling |
+| Stability | Never decreases | Can fail or diverge |
+| Speed near the peak | Slow (linear) | Fast (superlinear) |
+| Constraints | Automatic | Need a transformation |
+| Standard errors | Extra work | From the Hessian |
+| New emission model | Needs a new M step | Change one line |
+
+## References
+
+::: {#refs}
+:::

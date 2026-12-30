@@ -1,0 +1,275 @@
+---
+title: "More methods"
+subtitle: "Methods that avoid the likelihood, simplify it, handle endless data, escape local modes, or let the number of states vary."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fit <- fit_direct(x, 2)
+```
+
+The previous chapters cover what most people should use. This one fills in the rest of the map. Each entry says what the method does, when it helps and what it costs. The first four come with code.
+
+## Method of moments
+
+Choose parameters so that the model's theoretical moments match the sample moments. A two-state Poisson HMM has four parameters, so we need four equations. Use the mean, the variance, the third central moment and the autocovariances. With $\delta^\ast$ the stationary distribution, $\mu=\sum_j\delta^\ast_j\lambda_j$ and $\rho=1-\gamma_{12}-\gamma_{21}$:
+
+$$
+\begin{aligned}
+\E(x_t)&=\mu, & \Var(x_t)&=\mu+\sigma_\lambda^2,\\
+\E(x_t-\mu)^3&=\mu+3\sigma^2_\lambda+\kappa_\lambda, & \operatorname{Cov}(x_t,x_{t+k})&=\sigma^2_\lambda\,\rho^k,
+\end{aligned}
+$$ {#eq-moments}
+
+where $\sigma^2_\lambda=\sum_j\delta_j^\ast(\lambda_j-\mu)^2$ and $\kappa_\lambda=\sum_j\delta_j^\ast(\lambda_j-\mu)^3$. These solve in closed form, because a two-point distribution is fixed by its first three moments.
+
+```{r}
+moments_fit <- function(x, K = 5) {
+  mu <- mean(x)
+  s2 <- var(x) - mu
+  k3 <- mean((x - mu)^3) - mu - 3 * s2
+  r <- k3 / s2 # sum of the two deviations from mu
+  dev <- (r + c(-1, 1) * sqrt(r^2 + 4 * s2)) / 2 # the deviations themselves
+  d2 <- -dev[1] / diff(dev) # stationary weight of state 2
+  cv <- sapply(1:K, \(k) mean((head(x, -k) - mu) * (tail(x, -k) - mu)))
+  rho <- optimize(\(v) sum((cv - s2 * v^(1:K))^2), c(0, 1))$minimum
+  list(
+    lambda = mu + dev,
+    Gamma = rbind(
+      c(1 - (1 - rho) * d2, (1 - rho) * d2),
+      c((1 - rho) * (1 - d2), 1 - (1 - rho) * (1 - d2))
+    )
+  )
+}
+mom <- moments_fit(x)
+mom
+```
+
+These estimates are crude but need no starting values, which makes them good starting values for something better.
+
+**Spectral learning** is the modern, general version. For discrete observations, @hsu2012 recover an HMM from the joint frequencies of pairs and triples of consecutive observations with one singular value decomposition. There are no iterations and no local maxima, and there are finite-sample guarantees. The drawbacks are lower statistical efficiency and estimated "probabilities" that can come out negative.
+
+## Composite likelihood
+
+Replace the full likelihood with a product of simpler pieces, such as the joint probability of neighbouring pairs [@varin2011]:
+
+$$
+\ell_{\text{pair}}(\bth)=\sum_{t=1}^{n-1}\log\sum_{i,j}\delta^\ast_i\,p_i(x_t)\,\gamma_{ij}\,p_j(x_{t+1}).
+$$ {#eq-pair}
+
+Every pair is a correct marginal of the model, so the estimator is consistent. It ignores longer-range information, so it is less efficient, and the usual Hessian no longer gives the right standard errors (use the sandwich formula or a bootstrap). It pays off for models whose full likelihood is intractable but whose pairs are easy, and it splits trivially across processors.
+
+```{r}
+pair_ll <- function(w) {
+  p <- to_natural(w, 2)
+  d <- stationary_dist(p$Gamma)
+  P <- outer(x, p$lambda, dpois)
+  sum(log(rowSums(((P[-n, ] * rep(d, each = n - 1)) %*% p$Gamma) * P[-1, ])))
+}
+pair <- to_natural(
+  optim(
+    to_working(mom$lambda, mom$Gamma),
+    pair_ll,
+    control = list(fnscale = -1, maxit = 2000)
+  )$par,
+  2
+)
+pair
+```
+
+## Viterbi training
+
+Run EM, but in the E step use the single most probable path in place of the probabilities. The M step then uses hard counts. Also called segmental $k$-means [@juang1990], it relates to Baum–Welch as $k$-means relates to a mixture model.
+
+```{r}
+viterbi_train <- function(x, m, iter = 100) {
+  p <- start_values(x, m)
+  z <- NULL
+  for (k in seq_len(iter)) {
+    new <- viterbi(x, p$lambda, p$Gamma, rep(1 / m, m))
+    if (identical(new, z)) {
+      break
+    }
+    z <- new
+    # the small count avoids zeros
+    N <- table(factor(head(z, -1), 1:m), factor(tail(z, -1), 1:m)) + 0.5
+    p <- list(
+      lambda = as.vector(tapply(x, factor(z, 1:m), mean)),
+      Gamma = unclass(N / rowSums(N))
+    )
+  }
+  list(lambda = p$lambda, Gamma = matrix(p$Gamma, m), iterations = k)
+}
+vt <- viterbi_train(x, 2)
+vt
+```
+
+It converges in a handful of steps. It also maximises the wrong thing, $\max_{\bz}p(\bx,\bz\mid\bth)$, so it is **not consistent**. It ignores every path but one, which distorts the estimates when states overlap, and more data does not cure that. Use it for speed, or for starting values.
+
+## The three against maximum likelihood
+
+```{r}
+#| echo: false
+row <- function(p) {
+  c(p$lambda, p$Gamma[1, 2], p$Gamma[2, 1], hmm_loglik(x, p$lambda, p$Gamma))
+}
+t4 <- rbind(
+  `Maximum likelihood` = row(fit),
+  `Moments` = row(mom),
+  `Pairwise likelihood` = row(pair),
+  `Viterbi training` = row(vt)
+)
+knitr::kable(
+  t4,
+  digits = 3,
+  escape = FALSE,
+  col.names = c(
+    "$\\lambda_1$",
+    "$\\lambda_2$",
+    "$\\gamma_{12}$",
+    "$\\gamma_{21}$",
+    "Log-likelihood"
+  ),
+  caption = "Quick estimators on the earthquake data. The last column shows how much likelihood each gives up."
+)
+```
+
+## Online EM
+
+Ordinary EM needs the whole data set for every update. Online EM [@cappe2011] processes each observation once, then forgets it. The E step becomes a running average of the sufficient statistics,
+
+$$
+\hat S_{t+1}=(1-\zeta_{t+1})\,\hat S_t+\zeta_{t+1}\,\E\bigl[s(z_t,z_{t+1},x_{t+1})\mid x_{1:t+1}\bigr],\qquad \zeta_t=t^{-0.6},
+$$
+
+which can be computed recursively for an HMM. Use it for sensor streams and for series too long to store.
+
+## Stochastic gradient MCMC
+
+For a series with millions of points, one gradient for HMC is already too expensive. Stochastic gradient MCMC estimates the gradient from short sub-chains and injects noise of just the right size, so the iterates still behave approximately like posterior draws. Dependence makes this delicate in HMMs. @ma2017 pad each sub-chain with a buffer whose length depends on how fast the chain forgets.
+
+## Approximate Bayesian computation
+
+Suppose you can simulate from the model but cannot evaluate even the emission density. **ABC** draws $\bth$ from the prior, simulates a data set, and keeps $\bth$ if the simulated data resemble the real data. For HMMs, @dean2014 keep the time ordering: they compare the series observation by observation, which turns the approximation into another HMM with slightly noisier emissions.
+
+```{r}
+#| label: fig-abc
+#| fig-cap: "Rejection ABC with four summaries: mean, log variance, skewness and lag-1 autocorrelation. Shaded: the 400 closest of 200,000 prior draws. Line: the exact posterior. ABC finds the right region and is much too vague."
+#| fig-height: 3.6
+summ <- function(y) {
+  d <- y - mean(y)
+  v <- mean(d^2)
+  c(mean(y), log(v + .1), mean(d^3) / (v + .1)^1.5, sum(d[-1] * d[-n]) / (n * v + .1))
+}
+set.seed(8)
+B <- 2e5
+th <- cbind(matrix(rgamma(2 * B, 2, .1), B), matrix(runif(2 * B), B))
+th[, 1:2] <- cbind(pmin(th[, 1], th[, 2]), pmax(th[, 1], th[, 2]))
+U <- matrix(runif(B * n), B)
+z <- matrix(1L, B, n)
+z[, 1] <- 1L + (U[, 1] < .5)
+for (t in 2:n) {
+  z[, t] <- ifelse(z[, t - 1] == 1L, 1L + (U[, t] < th[, 3]), 2L - (U[, t] < th[, 4]))
+}
+Y <- matrix(rpois(B * n, ifelse(z == 1L, th[, 1], th[, 2])), B)
+S <- t(apply(Y, 1, summ))
+s0 <- summ(x)
+D <- rowSums(sweep(sweep(S, 2, s0), 2, apply(S, 2, mad), "/")^2)
+keep <- th[order(D)[1:400], ]
+ex <- hmm_gibbs(x, fit$lambda, fit$Gamma, 20000, 1000)$lambda
+d1 <- data.frame(v = c(keep[, 1:2]), s = factor(rep(1:2, each = 400)))
+d2 <- data.frame(v = c(ex), s = factor(rep(1:2, each = nrow(ex))))
+ggplot(d1, aes(v, fill = s)) +
+  geom_density(alpha = .3, colour = NA) +
+  geom_density(data = d2, aes(colour = s), fill = NA, linewidth = 1) +
+  scale_colour_manual(
+    values = state_col,
+    aesthetics = c("colour", "fill"),
+    name = "State"
+  ) +
+  coord_cartesian(xlim = c(5, 45)) +
+  labs(x = "State mean", y = "Density")
+```
+
+Use ABC as a last resort. If you can evaluate the emission density, a [particle filter](10-particle.qmd) is better.
+
+## Better mixing for difficult posteriors
+
+Standard samplers can get trapped when the posterior has several separate modes, as it often does with four or more states.
+
+**Parallel tempering.** Run several chains at once, chain $k$ targeting $\pi(\bth)L(\bth)^{t_k}$ with $1=t_1>t_2>\dots>t_K\ge0$. Low-power chains see a flat landscape and roam freely. From time to time propose to swap the states of two neighbours, accepting with probability
+
+$$
+\min\Bigl\{1,\;\exp\bigl[(t_k-t_{k+1})\{\log L(\bth_{k+1})-\log L(\bth_k)\}\bigr]\Bigr\} .
+$$
+
+Discoveries made by the hot chains filter down to the cold one, which still targets the exact posterior. It is the MCMC cousin of the [tempered SMC sampler](10-particle.qmd#smc-samplers-particles-over-parameters).
+
+**Slice sampling.** Draw a height $h$ uniformly under the density at the current point, then draw the new point uniformly from the region where the density exceeds $h$. There is no step size to tune, only a rough initial width. It is a convenient replacement for a Metropolis step inside a Gibbs sampler.
+
+**Collapsed Gibbs.** With conjugate priors, integrate $\lam$ and $\Gam$ out and sample only the states, one at a time. For the interior points,
+
+$$
+\begin{aligned}
+\Prob(z_t=j\mid\bz_{-t},\bx)\;\propto\;
+&\underbrace{(\alpha+N_{z_{t-1}j})\,\frac{\alpha+N_{jz_{t+1}}+\ind{z_{t-1}=j=z_{t+1}}}{m\alpha+N_{j\cdot}+\ind{z_{t-1}=j}}}_{\text{moves, counted without }z_t}\\
+&\times\underbrace{p(x_t\mid\{x_s:z_s=j,s\ne t\})}_{\text{predictive}} .
+\end{aligned}
+$$
+
+Removing parameters helps, but moving one state at a time hurts, because neighbours hold each other in place. For HMMs the joint update by FFBS usually wins [@scott2002].
+
+## Variations on EM
+
+**Monte Carlo EM and stochastic approximation EM.** When the E step has no closed form, draw state sequences from their conditional distribution and average. SAEM reuses earlier draws with decreasing weights, so it needs only one or a few new sequences per iteration.
+
+**Penalised likelihood.** Maximise $\log L(\bth)-\text{penalty}(\bth)$. A penalty on small differences between state means merges redundant states. A log-Dirichlet penalty on $\Gam$ prevents zeros. The result is the mode of a posterior, seen without the Bayesian language.
+
+**Discriminative training.** In speech recognition the aim is to classify, not to describe. One then maximises $\Prob(\text{labels}\mid\bx)$ in place of $p(\bx)$. It needs labelled data, and it predicts better when the HMM is only a rough description of reality.
+
+## When the number of states is unknown
+
+### Reversible jump MCMC
+
+Treat $m$ as a parameter. Green's reversible jump algorithm [-@green1995] lets a chain move between models of different size. For HMMs, @robert2000 use two pairs of moves: *split* one state into two or *merge* two into one, and give *birth* to an empty state or let one *die*. The acceptance ratio gains a Jacobian for the change of dimension:
+
+$$
+\alpha=\min\left\{1,\frac{p(\bx\mid\bth')\,\pi(\bth',m')}{p(\bx\mid\bth)\,\pi(\bth,m)}\cdot\frac{q(\text{reverse move})}{q(\text{forward move})}\cdot\left|\frac{\partial\bth'}{\partial(\bth,\mathbf u)}\right|\right\}.
+$$
+
+The fraction of time spent at each $m$ estimates its posterior probability. The method is elegant and hard to tune. Fitting each $m$ separately and comparing, as in [Chapter 12](12-decoding-checking.qmd), is often easier.
+
+### Infinite hidden Markov models
+
+Allow infinitely many states, of which a finite data set uses only a few. The hierarchical Dirichlet process [@teh2006] gives every state its own transition distribution while making them share a common set of destination states:
+
+$$
+\boldsymbol\beta\sim\operatorname{GEM}(\kappa),\qquad \Gam_{i\cdot}\mid\boldsymbol\beta\sim\operatorname{DP}(\alpha,\boldsymbol\beta).
+$$
+
+The basic model tends to switch between redundant states too quickly. The **sticky** version [@fox2011] adds extra mass $\kappa_0$ to self-transitions, $\Gam_{i\cdot}\sim\operatorname{DP}\bigl(\alpha+\kappa_0,\frac{\alpha\boldsymbol\beta+\kappa_0\,\mathbf e_i}{\alpha+\kappa_0}\bigr)$. **Beam sampling** [@vangael2008] uses auxiliary slice variables to keep only finitely many states active at each step, so the FFBS of [Chapter 7](07-gibbs.qmd) still applies.
+
+## Quick reference
+
+| Method | Exact target? | Needs likelihood? | Best for |
+|---|---|---|---|
+| Moments | Consistent, inefficient | No | Starting values |
+| Spectral | Consistent | No | Large discrete data, guarantees |
+| Composite likelihood | Consistent | Only small pieces | Intractable full likelihood |
+| Viterbi training | No | Best path only | Speed |
+| Online EM | Consistent | Recursively | Streams |
+| Stochastic gradient MCMC | Approximately | On sub-chains | Millions of points |
+| ABC | Approximately | No | Simulator-only models |
+| Parallel tempering | Yes | Yes | Several separate modes |
+| Collapsed Gibbs | Yes | Conditionally | Conjugate models, discrete data |
+| Monte Carlo EM, SAEM | Consistent | By simulation | Intractable E step |
+| Penalised likelihood | Biased by design | Yes | Too many states, sparse moves |
+| Discriminative training | Different aim | Yes | Classification with labels |
+| Reversible jump | Yes | Yes | Unknown $m$ |
+| Infinite HMM | Yes | Conditionally | Unknown and growing $m$ |
+
+## References
+
+::: {#refs}
+:::

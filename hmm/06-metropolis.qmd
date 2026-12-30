@@ -1,0 +1,251 @@
+---
+title: "Metropolis–Hastings"
+subtitle: "Propose a small random change. Always accept an improvement, sometimes accept a step down. The visits trace out the posterior."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fit <- fit_direct(x, 2)
+```
+
+## The idea
+
+Picture walking in fog on a hill whose height is the posterior density. You cannot see the whole hill, but you can measure the height at any spot. Pick a nearby spot at random. If it is higher, go. If it is lower, go with probability equal to the ratio of the heights. Over a long walk, the time you spend in each region is proportional to its posterior probability.
+
+You need only *ratios* of heights, so the unknown normalising constant cancels. That is what made @metropolis1953 and @hastings1970 so influential.
+
+```{=html}
+<div data-viz="sampler" data-mode="mh"></div>
+```
+
+Set the proposal size to 0.05: nearly everything is accepted, but the chain crawls. Set it to 3: big ideas, almost all rejected. Good sampling lies between.
+
+## The algorithm
+
+Let $\pi(\mathbf w)$ be the target density and $q(\mathbf w'\mid\mathbf w)$ the proposal. Accept a move from $\mathbf w$ to $\mathbf w'$ with probability
+
+$$
+\alpha(\mathbf w,\mathbf w')=\min\left\{1,\;\frac{\pi(\mathbf w')}{\pi(\mathbf w)}\cdot\frac{q(\mathbf w\mid\mathbf w')}{q(\mathbf w'\mid\mathbf w)}\right\}.
+$$ {#eq-mh}
+
+For a symmetric proposal such as $\mathbf w'\sim\N(\mathbf w,s^2\mathbf\Sigma)$, the second fraction is 1.
+
+::: {.algorithm}
+Random-walk Metropolis for an HMM
+
+1. Start at $\mathbf w^{(0)}$, for example the maximum likelihood estimate.
+2. Propose $\mathbf w'=\mathbf w^{(k)}+s\,\mathbf L\boldsymbol\varepsilon$ with $\boldsymbol\varepsilon\sim\N(\mathbf 0,\mathbf I)$ and $\mathbf L\mathbf L^\top=\mathbf\Sigma$.
+3. Compute $\log\pi(\mathbf w')$ by running the forward algorithm once and adding the log prior and Jacobian ([Chapter 5](05-bayesian.qmd)).
+4. Draw $U\sim\text{Uniform}(0,1)$. If $\log U<\log\pi(\mathbf w')-\log\pi(\mathbf w^{(k)})$, set $\mathbf w^{(k+1)}=\mathbf w'$. Otherwise set $\mathbf w^{(k+1)}=\mathbf w^{(k)}$.
+5. Repeat. Discard the warm-up, then transform the draws to $\lam$ and $\Gam$.
+:::
+
+::: {.callout-important}
+## Count the rejections
+When a proposal is rejected, the current value is recorded *again*. Dropping repeats is a classic bug, and it biases the answer.
+:::
+
+## Why it works
+
+A Markov chain leaves $\pi$ unchanged if it satisfies **detailed balance**: the flow from any point to any other equals the flow back.
+
+::: {#thm-mh}
+### Detailed balance
+The kernel $K(\mathbf w,\mathbf w')=q(\mathbf w'\mid\mathbf w)\,\alpha(\mathbf w,\mathbf w')$ for $\mathbf w'\ne\mathbf w$ satisfies $\pi(\mathbf w)K(\mathbf w,\mathbf w')=\pi(\mathbf w')K(\mathbf w',\mathbf w)$.
+:::
+
+::: {.proof}
+$$
+\begin{aligned}
+\pi(\mathbf w)\,q(\mathbf w'\mid\mathbf w)\,\alpha(\mathbf w,\mathbf w')
+&=\min\bigl\{\pi(\mathbf w)\,q(\mathbf w'\mid\mathbf w),\;\pi(\mathbf w')\,q(\mathbf w\mid\mathbf w')\bigr\}.
+\end{aligned}
+$$
+The right side is unchanged when $\mathbf w$ and $\mathbf w'$ are swapped, so the left side is too. Integrating over $\mathbf w$ gives $\int\pi(\mathbf w)K(\mathbf w,\mathbf w')\,d\mathbf w=\pi(\mathbf w')$, which says $\pi$ is stationary. $\blacksquare$
+:::
+
+Together with irreducibility and aperiodicity, which a normal proposal provides, this ensures the draws converge to the posterior from any start.
+
+## Tuning
+
+**Size.** For a random walk on a well-behaved target in high dimension, efficiency peaks at an acceptance rate of about 0.234, with step size near $2.38/\sqrt d$ in units of posterior standard deviations [@roberts1997]. In low dimension aim for 0.25 to 0.45.
+
+**Shape.** Parameters are correlated, so the proposal should be stretched the same way as the posterior. We cannot know that shape in advance, but we can learn it. The adaptive Metropolis algorithm [@haario2001] estimates $\mathbf\Sigma$ from the chain's own history.
+
+**Adapt, then freeze.** Adapting forever breaks the Markov property and needs careful theory. Our code adapts during warm-up only, then fixes $s$ and $\mathbf L$, so the standard theory applies to every draw we keep. During warm-up the step size follows a Robbins–Monro update:
+
+$$
+\log s\leftarrow\log s+k^{-0.6}\,(\alpha_k-0.30).
+$$
+
+## Code
+
+```{Rcpp cpp-mh, eval=FALSE}
+```
+
+Two habits are worth copying. The function works on the log scale throughout, and it stores the current log posterior so that each iteration costs one likelihood evaluation, not two.
+
+## Results
+
+Four chains from scattered starting points let us check convergence.
+
+```{r}
+set.seed(2025)
+run <- function(c) {
+  hmm_mh(x, fit$w + rnorm(4, 0, 0.3), n_iter = 20000, warmup = 5000, m = 2)
+}
+time <- system.time(chains <- lapply(1:4, run))[["elapsed"]]
+sapply(chains, `[[`, "accept")
+```
+
+Now the convergence check. $\widehat R$ compares the spread between chains with the spread within them, and should be very close to 1.
+
+```{r}
+stack <- function(f) {
+  a <- simplify2array(lapply(chains, \(c) as.matrix(f(as_natural(c$draws)))))
+  posterior::as_draws_array(aperm(a, c(1, 3, 2)))
+}
+raw <- stack(identity)
+round(
+  sapply(names(par_lab), \(p) {
+    posterior::rhat(posterior::extract_variable_matrix(raw, p))
+  }),
+  2
+)
+sapply(chains, \(c) round(mean(exp(c$draws[, 1])), 1)) # mean of "lambda 1" in each chain
+```
+
+Something is wrong: $\widehat R$ for the means is far above 1. The second line shows why. Not every chain agrees about which state is "state 1". This is the **label switching** of [Chapter 5](05-bayesian.qmd), happening for real. Nothing is wrong with the sampler. We only need to give the states a consistent name in every draw.
+
+```{r}
+relabel <- function(d) {
+  swap <- d$lambda1 > d$lambda2
+  d[swap, ] <- d[swap, c("lambda2", "lambda1", "gamma21", "gamma12")]
+  d
+}
+arr <- stack(relabel)
+tab <- posterior::summarise_draws(
+  arr,
+  "mean",
+  "sd",
+  ~ quantile(.x, c(.025, .975)),
+  "rhat",
+  "ess_bulk"
+)
+knitr::kable(
+  tab,
+  digits = c(0, 3, 3, 3, 3, 3, 0),
+  caption = "Posterior summaries from 80,000 relabelled draws."
+)
+```
+
+After relabelling, $\widehat R$ is 1.00 for every parameter, so the four chains agree. The 80,000 draws are worth roughly `r format(round(min(tab$ess_bulk), -2), big.mark = ",")` independent ones, and all four chains together took `r sprintf("%.1f", time)` s.
+
+```{r}
+#| label: fig-mh-trace
+#| fig-cap: "First 1,500 draws after warm-up for four chains, one colour each. Overlapping, stationary, but visibly sticky."
+#| fig-height: 5
+#| code-fold: true
+tr <- do.call(
+  rbind,
+  lapply(1:4, \(c) {
+    cbind(long(relabel(as_natural(chains[[c]]$draws[1:1500, ]))), chain = factor(c))
+  })
+)
+ggplot(tr, aes(iter, value, colour = chain)) +
+  geom_line(linewidth = .35, alpha = .8) +
+  facet_wrap(~par, scales = "free_y", labeller = label_parsed) +
+  scale_colour_manual(values = c(unname(state_col), "#1b6e4f"), guide = "none") +
+  labs(x = "Iteration", y = NULL)
+```
+
+```{r}
+#| label: fig-mh-post
+#| fig-cap: "Posterior densities with the maximum likelihood estimates marked in red. The switching probabilities are skewed, so the posterior mean sits above the ML estimate."
+#| fig-height: 5
+#| code-fold: true
+all <- relabel(as_natural(do.call(rbind, lapply(chains, `[[`, "draws"))))
+ml <- data.frame(
+  par = factor(names(par_lab), names(par_lab), par_lab),
+  v = c(fit$lambda, fit$Gamma[1, 2], fit$Gamma[2, 1])
+)
+ggplot(long(all), aes(value)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 60, fill = "#8fabd3") +
+  geom_vline(data = ml, aes(xintercept = v), colour = state_col[["2"]], linewidth = 1) +
+  facet_wrap(~par, scales = "free", labeller = label_parsed) +
+  labs(x = NULL, y = "Posterior density")
+```
+
+### Does tuning matter?
+
+Very much, and the *shape* of the proposal matters more than its size. We compare a round proposal, which treats all four parameters alike, with one shaped like the posterior. Each is tried at fourteen sizes.
+
+```{r}
+#| label: fig-mh-tune
+#| fig-cap: "Effective sample size per 1,000 draws against acceptance rate. With the right shape (blue), efficiency peaks at a moderate acceptance rate and falls off gently on both sides. A round proposal (amber) never comes close, whatever its size."
+#| fig-height: 4
+set.seed(3)
+L0 <- t(chol(cov(as.matrix(chains[[1]]$draws)))) # learned from a chain above
+one <- function(s, shape, k) {
+  r <- hmm_mh(x, fit$w, 100000, 0, 2, scale = s, adapt = FALSE, shape = shape)
+  data.frame(
+    acc = r$accept,
+    k,
+    ess = min(sapply(relabel(as_natural(r$draws)), posterior::ess_bulk)) / 100
+  )
+}
+tune <- rbind(
+  do.call(
+    rbind,
+    lapply(
+      exp(seq(log(.25), log(4), length = 14)),
+      one,
+      L0,
+      "Shaped like the posterior"
+    )
+  ),
+  do.call(
+    rbind,
+    lapply(exp(seq(log(.03), log(1.2), length = 14)), one, diag(4), "Round")
+  )
+)
+ggplot(tune, aes(acc, ess, colour = k)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.8) +
+  expand_limits(y = 0) +
+  scale_colour_manual(values = unname(state_col[c("3", "1")]), name = NULL) +
+  labs(x = "Acceptance rate", y = "ESS per 1,000 draws")
+best <- aggregate(ess ~ k, tune, max)
+best$acc <- tune$acc[match(best$ess, tune$ess)]
+best
+```
+
+This is why the sampler spends its warm-up learning a covariance matrix. Notice also that an acceptance rate says little by itself: the best round proposal is accepted only `r round(100 * best$acc[best$k == "Round"])`% of the time.
+
+## Other proposals
+
+| Proposal | Form | Comment |
+|---|---|---|
+| Random walk | $\mathbf w'=\mathbf w+s\mathbf L\boldsymbol\varepsilon$ | The default |
+| Independence | $\mathbf w'\sim g$, regardless of $\mathbf w$ | Excellent if $g$ resembles the posterior with heavier tails; terrible otherwise |
+| Langevin (MALA) | $\mathbf w'=\mathbf w+\frac{\epsilon^2}{2}\nabla\log\pi+\epsilon\boldsymbol\varepsilon$ | Uses the gradient; equals HMC with one leapfrog step |
+| One block at a time | Update $\lam$, then each row of $\Gam$ | Easier to tune, slower to mix |
+
+## Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| Works for any likelihood you can evaluate | Slow in high dimension: random walks diffuse |
+| No conjugacy, no gradient | Needs a tuned proposal |
+| Short code, easy to check | States must be drawn separately if wanted |
+
+::: {.callout-tip}
+## Exercise
+Change the target to a three-state model: use `m = 3` and start from `fit_direct(x, 3)$w`. How does the acceptance rate behave before and after adaptation? Do all four chains find the same mode?
+:::
+
+## References
+
+::: {#refs}
+:::

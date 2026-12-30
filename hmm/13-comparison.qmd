@@ -1,0 +1,276 @@
+---
+title: "All methods compared"
+subtitle: "The same data, the same model, the same prior. Which method should you reach for?"
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Three samplers, side by side
+
+Before the numbers, some intuition. All three samplers below run for the same number of iterations on the same strongly correlated target.
+
+```{=html}
+<div data-viz="sampler" data-mode="all"></div>
+```
+
+Lower the correlation to zero and the gap closes. Gibbs then draws independently, and random-walk Metropolis is the only one still wandering.
+
+## The benchmark
+
+Every method fits the two-state Poisson HMM to the earthquake counts. All Bayesian methods use the priors from [Chapter 5](05-bayesian.qmd). Timings come from the machine that built this page, so treat them as relative.
+
+```{r}
+#| code-fold: true
+#| code-summary: "Show the benchmark code"
+set.seed(2025)
+clock <- function(expr) {
+  t <- system.time(v <- expr)[["elapsed"]]
+  list(v = v, t = t)
+}
+fit <- fit_direct(x, 2)
+p0 <- fit$w
+
+time_of <- \(f) as.numeric(bench::mark(f(), min_iterations = 5, check = FALSE)$median)
+t_ml <- time_of(\() fit_direct(x, 2))
+t_em <- time_of(\() fit_em(x, 2))
+t_vb <- time_of(\() fit_vb(x, 2))
+em <- fit_em(x, 2)
+vb <- fit_vb(x, 2)
+
+mh <- clock(hmm_mh(x, p0, 100000, 5000, 2))
+gb <- clock(hmm_gibbs(x, fit$lambda, fit$Gamma, 100000, 2000))
+hm <- clock(hmm_hmc(x, p0, 20000, 1000, 2))
+L <- t(chol(cov(mh$v$draws))) * 1.1
+pm <- clock(hmm_pmmh(x, p0, L, 20000, 200, 2))
+
+relabel <- function(d) {
+  s <- d$lambda1 > d$lambda2
+  d[s, ] <- d[s, c(2, 1, 4, 3)]
+  d
+}
+draws <- list(
+  `Metropolis–Hastings` = as_natural(mh$v$draws),
+  Gibbs = data.frame(
+    lambda1 = gb$v$lambda[, 1],
+    lambda2 = gb$v$lambda[, 2],
+    gamma12 = gb$v$Gamma[1, 2, ],
+    gamma21 = gb$v$Gamma[2, 1, ]
+  ),
+  HMC = as_natural(hm$v$draws),
+  `Particle MCMC` = as_natural(pm$v$draws)
+) |>
+  lapply(relabel)
+secs <- c(mh$t, gb$t, hm$t, pm$t)
+fmt <- function(v, k = 2) {
+  sprintf(paste0("%.", k, "f (%.", k, "f–%.", k, "f)"), v[1], v[2], v[3])
+}
+ci <- function(v) c(mean(v), quantile(v, c(.025, .975)))
+se <- sqrt(diag(solve(fit$hessian)))
+bk <- list(exp, exp, plogis, plogis)
+wald <- lapply(1:4, \(k) bk[[k]](p0[k] + c(0, -1.96, 1.96) * se[k]))
+vbq <- list(
+  \(q) qgamma(q, vb$A[1], vb$B[1]),
+  \(q) qgamma(q, vb$A[2], vb$B[2]),
+  \(q) qbeta(q, vb$D[1, 2], vb$D[1, 1]),
+  \(q) qbeta(q, vb$D[2, 1], vb$D[2, 2])
+)
+vbc <- Map(
+  \(f, m) c(m, f(c(.025, .975))),
+  vbq,
+  c(vb$lambda, vb$Gamma[1, 2], vb$Gamma[2, 1])
+)
+k <- c(2, 2, 3, 3)
+```
+
+```{r}
+#| echo: false
+tab <- rbind(
+  `Direct ML` = mapply(fmt, wald, k),
+  `EM` = c(
+    sprintf("%.2f", em$lambda),
+    sprintf("%.3f", c(em$Gamma[1, 2], em$Gamma[2, 1]))
+  ),
+  `Variational Bayes` = mapply(fmt, vbc, k),
+  t(sapply(draws, \(d) mapply(\(v, j) fmt(ci(v), j), d, k)))
+)
+knitr::kable(
+  tab,
+  escape = FALSE,
+  col.names = c("$\\lambda_1$", "$\\lambda_2$", "$\\gamma_{12}$", "$\\gamma_{21}$"),
+  caption = "Estimates with 95% intervals: Wald intervals for ML, credible intervals for the Bayesian methods."
+)
+```
+
+```{r}
+#| label: fig-compare
+#| fig-cap: "The same estimates as a picture. The four samplers agree. Maximum likelihood sits lower on the switching probabilities because it reports the peak of a skewed distribution, and variational intervals are the shortest."
+#| fig-height: 5.6
+#| code-fold: true
+mk <- \(m, l) {
+  do.call(
+    rbind,
+    Map(
+      \(v, p) data.frame(method = m, par = p, est = v[1], lo = v[2], hi = v[3]),
+      l,
+      names(par_lab)
+    )
+  )
+}
+all <- rbind(
+  mk("Direct ML", wald),
+  mk("Variational Bayes", vbc),
+  do.call(rbind, Map(\(d, m) mk(m, lapply(d, ci)), draws, names(draws)))
+)
+all$par <- factor(all$par, names(par_lab), par_lab)
+all$method <- factor(all$method, rev(c("Direct ML", "Variational Bayes", names(draws))))
+all$kind <- ifelse(
+  all$method == "Direct ML",
+  "Maximum likelihood",
+  ifelse(all$method == "Variational Bayes", "Approximate Bayes", "MCMC")
+)
+ggplot(all, aes(est, method, colour = kind)) +
+  geom_linerange(aes(xmin = lo, xmax = hi), linewidth = 1.4) +
+  geom_point(size = 3.4) +
+  facet_wrap(~par, scales = "free_x", labeller = label_parsed) +
+  scale_colour_manual(values = unname(state_col[c(3, 2, 1)]), name = NULL) +
+  labs(x = NULL, y = NULL)
+```
+
+```{r}
+#| echo: false
+ess <- sapply(draws, \(d) min(sapply(d, posterior::ess_bulk)))
+nd <- sapply(draws, nrow)
+sp <- data.frame(
+  Method = names(draws),
+  nd = format(nd, big.mark = ","),
+  s = secs,
+  ess = format(round(ess), big.mark = ","),
+  per = 100 * ess / nd,
+  rate = format(round(ess / secs), big.mark = ",")
+)
+knitr::kable(
+  sp,
+  row.names = FALSE,
+  digits = c(0, 0, 2, 0, 1, 0),
+  align = "lrrrrr",
+  col.names = c(
+    "Sampler",
+    "Draws",
+    "Seconds",
+    "Smallest ESS",
+    "ESS per 100 draws",
+    "ESS per second"
+  ),
+  caption = "Sampler efficiency, judged by the worst-mixing parameter."
+)
+```
+
+For comparison, direct maximisation took `r round(1000 * t_ml)` ms, EM `r round(1000 * t_em)` ms and variational Bayes `r round(1000 * t_vb)` ms, all in plain R.
+
+## Reading the results
+
+```{r}
+#| include: false
+rk <- names(sort(ess / secs, decreasing = TRUE))
+```
+
+**All four samplers agree.** They share a model and a prior but very little code, so this is good evidence that all are right.
+
+**Per draw, HMC is the most efficient.** Each draw costs several gradient evaluations, though, so per second the gap narrows. The order here is `r paste(rk, collapse = ", then ")`. With four parameters and a cheap likelihood, simple methods do very well. HMC's advantage grows with the number of parameters.
+
+**Particle MCMC is the slowest by far.** We used it only for validation. When the forward algorithm does not exist, it may be the only one in the race.
+
+**EM and direct ML give the same point.** They differ in the route.
+
+**Variational Bayes is fast and overconfident.** Its centres are good; its intervals are too short.
+
+## Which one should I use?
+
+| Your situation | Use |
+|---|---|
+| Quick fit with intervals, moderate $n$ | [Direct ML](03-direct-ml.qmd), many starts |
+| Many states, no patience for tuning | [EM](04-em.qmd), then the Hessian or bootstrap |
+| Bayesian, conjugate emissions, states of interest | [Gibbs](07-gibbs.qmd) |
+| Bayesian, covariates or odd priors | [HMC in Stan](08-hmc.qmd) |
+| You can only evaluate the likelihood | [Metropolis–Hastings](06-metropolis.qmd) |
+| Thousands of series to screen | [Variational Bayes](09-variational.qmd) |
+| Continuous hidden state, non-linear model | [Particle MCMC](10-particle.qmd) |
+| Streaming data | [Online EM](11-other-methods.qmd#online-em) |
+| Unknown number of states | [Compare fits](12-decoding-checking.qmd#how-many-states), or a [sticky infinite HMM](11-other-methods.qmd#infinite-hidden-markov-models) |
+
+::: {.callout-tip}
+## A workflow that rarely fails
+1. Plot the data. Choose the emission family.
+2. Fit $m=1,2,3,\dots$ by EM or direct ML from many starting points.
+3. Check pseudo-residuals. Fix the emission family before adding states.
+4. Refit the chosen model with Gibbs or HMC, four chains from scattered starts.
+5. Check $\widehat R$, effective sample size and label switching.
+6. Run posterior predictive checks.
+7. Report posterior intervals and the decoded states, with their uncertainty.
+:::
+
+## A larger test: does it recover the truth?
+
+Agreement between methods does not prove that the model can be estimated. For that we simulate data with known parameters. Here is Gibbs on 200 simulated series of 300 points each.
+
+```{r}
+#| label: fig-coverage
+#| fig-cap: "Do the 95% credible intervals contain the truth about 95% of the time? One line per simulated series, sorted by estimate. Red lines miss."
+#| fig-height: 4.4
+#| code-fold: true
+set.seed(99)
+Gt <- matrix(c(.93, .07, .12, .88), 2, byrow = TRUE)
+truth <- c(15, 26, .07, .12)
+cov <- do.call(
+  rbind,
+  lapply(1:200, \(i) {
+    y <- simulate_hmm(300, truth[1:2], Gt, c(.5, .5))$x
+    g <- hmm_gibbs(y, truth[1:2], Gt, 3000, 500)
+    o <- cbind(g$lambda, g$Gamma[1, 2, ], g$Gamma[2, 1, ])
+    data.frame(
+      par = factor(names(par_lab), names(par_lab), par_lab),
+      t(apply(o, 2, ci)),
+      truth
+    )
+  })
+)
+names(cov)[2:4] <- c("est", "lo", "hi")
+cov$ok <- cov$lo <= cov$truth & cov$hi >= cov$truth
+cov$rank <- ave(cov$est, cov$par, FUN = rank)
+ggplot(cov, aes(rank, ymin = lo, ymax = hi, colour = ok)) +
+  geom_linerange(linewidth = .45) +
+  geom_hline(
+    data = unique(cov[c("par", "truth")]),
+    aes(yintercept = truth),
+    colour = ink
+  ) +
+  facet_wrap(~par, scales = "free_y", nrow = 1, labeller = label_parsed) +
+  scale_colour_manual(
+    values = c(`TRUE` = "#a9c0e0", `FALSE` = state_col[["2"]]),
+    guide = "none"
+  ) +
+  labs(x = "Simulated series, sorted", y = NULL)
+```
+
+```{r}
+round(
+  tapply(
+    cov$ok,
+    c("lambda1", "lambda2", "gamma12", "gamma21")[as.integer(cov$par)],
+    mean
+  ),
+  3
+)
+```
+
+Coverage is close to 95% for every parameter, as it should be.
+
+## References
+
+@ryden2008 compares EM and MCMC for HMMs from the same practical angle. @zucchini2016 is the best single book for applied work with these methods.
+
+::: {#refs}
+:::

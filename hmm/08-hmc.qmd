@@ -1,0 +1,251 @@
+---
+title: "Hamiltonian Monte Carlo"
+subtitle: "Use the slope of the posterior to make long, purposeful moves that are almost always accepted."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fit <- fit_direct(x, 2)
+```
+
+## The idea
+
+A random walk is blind. It has no idea which way the posterior slopes, so it must take small steps. Hamiltonian Monte Carlo [HMC, @duane1987; @neal2011] uses the gradient.
+
+Turn the posterior upside down, so that high probability becomes a valley. Place a ball at the current parameter value, give it a random push, and let it roll without friction for a while. Where it ends up is the proposal. The ball curves with the terrain, so it can travel far and still finish somewhere plausible.
+
+```{=html}
+<div data-viz="sampler" data-mode="hmc"></div>
+```
+
+Try the banana target. The trajectories bend around it, where a random walk would keep stepping off the edge.
+
+## The physics, in statistical terms
+
+Give each parameter $w_k$ a partner, its **momentum** $r_k$. Define
+
+$$
+H(\mathbf w,\mathbf r)=\underbrace{-\log\pi(\mathbf w)}_{\text{potential energy }U(\mathbf w)}+\underbrace{\tfrac12\mathbf r^\top\mathbf M^{-1}\mathbf r}_{\text{kinetic energy}} .
+$$ {#eq-hamiltonian}
+
+The joint density $\exp\{-H(\mathbf w,\mathbf r)\}$ factorises into $\pi(\mathbf w)\times\N(\mathbf r\mid\mathbf 0,\mathbf M)$. So if we sample the pair and discard the momentum, we have draws from $\pi$.
+
+The ball moves by Hamilton's equations:
+
+$$
+\frac{d\mathbf w}{dt}=\mathbf M^{-1}\mathbf r,\qquad \frac{d\mathbf r}{dt}=\nabla\log\pi(\mathbf w).
+$$ {#eq-hamilton}
+
+Three properties make this work as a proposal.
+
+| Property | Meaning | Consequence |
+|---|---|---|
+| Energy is conserved | $H$ stays constant along the path | The acceptance probability would be exactly 1 |
+| Volume is preserved | Regions change shape, not size | No Jacobian is needed |
+| Time is reversible | Flip $\mathbf r$ and you retrace the path | Detailed balance holds |
+
+## The leapfrog integrator
+
+A computer must move in finite steps of size $\epsilon$. The leapfrog scheme alternates half-steps for momentum with full steps for position:
+
+$$
+\begin{aligned}
+\mathbf r&\leftarrow\mathbf r+\tfrac{\epsilon}{2}\nabla\log\pi(\mathbf w)\\
+\mathbf w&\leftarrow\mathbf w+\epsilon\,\mathbf M^{-1}\mathbf r\\
+\mathbf r&\leftarrow\mathbf r+\tfrac{\epsilon}{2}\nabla\log\pi(\mathbf w)
+\end{aligned}
+$$ {#eq-leapfrog}
+
+It keeps volume and reversibility exactly. Only energy drifts slightly, by an amount that stays bounded, and a Metropolis test corrects for it.
+
+```{=html}
+<div data-viz="leapfrog"></div>
+```
+
+::: {.algorithm}
+Hamiltonian Monte Carlo
+
+1. Draw a fresh momentum $\mathbf r\sim\N(\mathbf 0,\mathbf M)$ and record $H_0=H(\mathbf w,\mathbf r)$.
+2. Take $L$ leapfrog steps of size $\epsilon$ with @eq-leapfrog to reach $(\mathbf w',\mathbf r')$.
+3. Accept $\mathbf w'$ with probability $\min\{1,\exp(H_0-H(\mathbf w',\mathbf r'))\}$. Otherwise keep $\mathbf w$.
+4. Repeat.
+:::
+
+## The gradient of an HMM
+
+HMC needs $\nabla\log L(\bth)$. Differentiating the forward recursion directly is painful. **Fisher's identity** offers a shortcut: the gradient of the marginal log-likelihood is the expected gradient of the *complete-data* log-likelihood,
+
+$$
+\nabla_{\bth}\log p(\bx\mid\bth)=\E_{\bz\mid\bx,\bth}\bigl[\nabla_{\bth}\log p(\bx,\bz\mid\bth)\bigr].
+$$ {#eq-fisher}
+
+::: {.proof}
+$$
+\begin{aligned}
+\nabla\log p(\bx\mid\bth)&=\frac{\sum_{\bz}\nabla p(\bx,\bz\mid\bth)}{p(\bx\mid\bth)}
+=\sum_{\bz}\frac{p(\bx,\bz\mid\bth)}{p(\bx\mid\bth)}\,\nabla\log p(\bx,\bz\mid\bth)\\
+&=\sum_{\bz}p(\bz\mid\bx,\bth)\,\nabla\log p(\bx,\bz\mid\bth). \qquad\blacksquare
+\end{aligned}
+$$
+:::
+
+The complete-data score is simple, and its expectation needs only the smoothed probabilities we already have from [Chapter 2](02-likelihood.qmd). On the working scale, with the prior and Jacobian of [Chapter 5](05-bayesian.qmd) included,
+
+$$
+\begin{aligned}
+\frac{\partial\log p(\mathbf w\mid\bx)}{\partial\eta_j}&=\sum_t u_t(j)\,(x_t-\lambda_j)+a-b\lambda_j,\\
+\frac{\partial\log p(\mathbf w\mid\bx)}{\partial\tau_{ij}}&=(V_{ij}+\alpha)-\gamma_{ij}\sum_k(V_{ik}+\alpha).
+\end{aligned}
+$$ {#eq-gradient}
+
+Both read as *observed minus expected*. One forward–backward pass gives the whole gradient, however many parameters there are.
+
+```{Rcpp cpp-gradient, eval=FALSE}
+```
+
+::: {.callout-important}
+## Always check a gradient numerically
+A wrong gradient does not crash HMC. It only makes the acceptance rate mysteriously poor. Compare with central differences before you go on.
+:::
+
+```{r}
+w0 <- c(log(14), log(28), -2, -1.5)
+h <- 1e-5
+numeric_grad <- sapply(1:4, \(k) {
+  e <- replace(numeric(4), k, h)
+  (hmm_log_post(w0 + e, x, 2) - hmm_log_post(w0 - e, x, 2)) / (2 * h)
+})
+rbind(analytic = drop(hmm_grad(w0, x, 2)), numeric = numeric_grad)
+```
+
+## Tuning
+
+**Step size $\epsilon$.** Too large and energy errors cause rejections; too small and work is wasted. Aim for an acceptance rate near 0.8. The code uses *dual averaging* during warm-up to find it [@hoffman2014].
+
+**Path length $\epsilon L$.** Too short and HMC becomes a random walk; too long and the ball rolls back to where it began. We randomise the length to avoid resonance.
+
+**Mass matrix $\mathbf M$.** Set $\mathbf M^{-1}$ to the posterior covariance, or its diagonal, estimated in warm-up. This rescales the parameters so that all directions look alike.
+
+**NUTS.** The No-U-Turn Sampler [@hoffman2014] extends the path in both directions until it starts to double back, which removes $L$ as a tuning parameter. Stan uses a refined version of it [@carpenter2017].
+
+```{Rcpp cpp-hmc, eval=FALSE}
+```
+
+## Results
+
+```{r}
+set.seed(2025)
+time <- system.time(
+  chains <- lapply(1:4, \(c) {
+    hmm_hmc(x, fit$w + rnorm(4, 0, .3), n_iter = 5000, warmup = 1000, m = 2)
+  })
+)[["elapsed"]]
+round(sapply(chains, \(c) unlist(c[c("accept", "eps", "divergences")])), 3)
+```
+
+```{r}
+arr <- simplify2array(lapply(chains, \(c) as.matrix(as_natural(c$draws))))
+arr <- posterior::as_draws_array(aperm(arr, c(1, 3, 2)))
+tab <- posterior::summarise_draws(
+  arr,
+  "mean",
+  "sd",
+  ~ quantile(.x, c(.025, .975)),
+  "rhat",
+  "ess_bulk"
+)
+knitr::kable(
+  tab,
+  digits = c(0, 3, 3, 3, 3, 3, 0),
+  caption = "Posterior summaries from 20,000 HMC draws."
+)
+```
+
+There are no divergences, the chains agree, and 20,000 draws are worth about `r format(round(min(tab$ess_bulk), -2), big.mark = ",")` independent ones. Random-walk Metropolis needed 80,000 draws for less.
+
+```{r}
+#| label: fig-hmc-acf
+#| fig-cap: "Autocorrelation of the draws of the first mean under each sampler. HMC forgets where it was almost immediately."
+#| fig-height: 3.5
+#| code-fold: true
+set.seed(1)
+a <- hmm_mh(x, fit$w, 20000, 5000, 2)$draws[, 1]
+b <- hmm_gibbs(x, fit$lambda, fit$Gamma, 20000, 1000)$lambda[, 1]
+h1 <- chains[[1]]$draws[, 1]
+ac <- do.call(
+  rbind,
+  Map(
+    \(v, k) data.frame(lag = 0:40, r = acf(v, 40, plot = FALSE)$acf[, 1, 1], k = k),
+    list(a, b, h1),
+    c("Metropolis", "Gibbs", "HMC")
+  )
+)
+ggplot(ac, aes(lag, r, colour = factor(k, c("Metropolis", "Gibbs", "HMC")))) +
+  geom_hline(yintercept = 0, colour = rule) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 1.6) +
+  scale_colour_manual(values = unname(state_col[c(3, 1, 2)]), name = NULL) +
+  labs(x = "Lag", y = "Autocorrelation")
+```
+
+## The same model in Stan
+
+You rarely need to write HMC yourself. Stan computes gradients automatically and runs NUTS. It cannot sample discrete parameters, so the states must be summed out. Stan's built-in `hmm_marginal` runs the forward algorithm for you.
+
+```{stan hmm-stan, output.var="hmm_stan", eval=FALSE}
+```
+
+```{r}
+#| include: false
+st <- read.csv("code/stan_summary.csv", row.names = 1) # made by tools/fit_stan.sh
+```
+
+Fitted with 4 chains of 2,000 draws, it gives the following.
+
+```{r}
+#| echo: false
+cmp <- data.frame(
+  Parameter = c("$\\lambda_1$", "$\\lambda_2$", "$\\gamma_{12}$", "$\\gamma_{21}$"),
+  ours = tab$mean,
+  stan = st$mean,
+  osd = tab$sd,
+  ssd = st$sd,
+  ess = st$ess_bulk
+)
+knitr::kable(
+  cmp,
+  row.names = FALSE,
+  digits = c(0, 3, 3, 3, 3, 0),
+  escape = FALSE,
+  col.names = c(
+    "Parameter",
+    "Mean, our C++",
+    "Mean, Stan",
+    "SD, our C++",
+    "SD, Stan",
+    "Stan ESS"
+  ),
+  caption = "Our sampler against Stan."
+)
+```
+
+The two agree, which is the best test our code could face.
+
+## Divergences
+
+Sometimes the leapfrog path hits a region of sharp curvature and the energy error explodes. That is a **divergence**. It is a warning that part of the posterior is not being explored, not a nuisance to ignore. Remedies, in order: raise the target acceptance rate (smaller steps), reparameterise the model, use a more informative prior. @betancourt2017 explains the geometry.
+
+## Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| Very low autocorrelation | Needs a gradient |
+| Scales to hundreds or thousands of parameters | Continuous parameters only, so states must be summed out |
+| Divergences warn you of trouble | Two or three tuning choices, unless you use NUTS |
+| Excellent software (Stan) | Cannot jump between well-separated modes |
+
+## References
+
+::: {#refs}
+:::

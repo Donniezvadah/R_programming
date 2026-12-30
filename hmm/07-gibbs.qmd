@@ -1,0 +1,250 @@
+---
+title: "The Gibbs sampler"
+subtitle: "Draw the hidden states given the parameters, then the parameters given the states. Every draw is exact and nothing needs tuning."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+fit <- fit_direct(x, 2)
+```
+
+## The idea
+
+Sampling everything at once is hard. Sampling one block given the rest is often easy. The Gibbs sampler [@geman1984; @gelfandsmith1990] cycles through the blocks, drawing each from its **full conditional distribution**. The draws converge to the joint posterior.
+
+For an HMM the blocks fall out naturally.
+
+{{< include ../assets/diagrams/_gibbs-cycle.qmd >}}
+
+It is EM with dice. Where EM computes the *probability* of each state and takes *averages*, Gibbs *draws* a state sequence and *draws* the parameters.
+
+```{=html}
+<div data-viz="sampler" data-mode="gibbs"></div>
+```
+
+::: {.callout-note collapse="true"}
+## Why a Gibbs step is always accepted
+A Gibbs step is a Metropolis–Hastings step whose proposal is the full conditional. For block $\theta_1$ with the rest $\theta_2$ fixed, the ratio in the acceptance probability is
+$$
+\frac{p(\theta_1',\theta_2)}{p(\theta_1,\theta_2)}\cdot\frac{p(\theta_1\mid\theta_2)}{p(\theta_1'\mid\theta_2)}
+=\frac{p(\theta_1'\mid\theta_2)p(\theta_2)}{p(\theta_1\mid\theta_2)p(\theta_2)}\cdot\frac{p(\theta_1\mid\theta_2)}{p(\theta_1'\mid\theta_2)}=1 .
+$$
+:::
+
+## Step 1: draw the states
+
+We need a draw from $p(\bz\mid\bx,\bth)$, a distribution over $m^n$ sequences. Updating one $z_t$ at a time is valid but mixes badly, because each state is held in place by its neighbours. It is far better to draw the whole path at once [@carterkohn1994; @chib1996].
+
+Factorise backwards in time:
+
+$$
+p(\bz\mid\bx,\bth)=p(z_n\mid\bx,\bth)\prod_{t=n-1}^{1}p(z_t\mid z_{t+1},x_1,\dots,x_t,\bth).
+$$
+
+Each factor follows from the filtered probabilities:
+
+$$
+\Prob(z_t=i\mid z_{t+1}=j,x_1,\dots,x_t,\bth)=\frac{\phi_t(i)\,\gamma_{ij}}{\sum_k\phi_t(k)\,\gamma_{kj}} .
+$$ {#eq-ffbs}
+
+So run the forward filter once, draw $z_n$ from $\phi_n$, and walk backwards using @eq-ffbs. This is **forward filtering, backward sampling** (FFBS).
+
+```{=html}
+<div data-viz="trellis" data-mode="ffbs"></div>
+```
+
+```{Rcpp cpp-ffbs, eval=FALSE}
+```
+
+## Step 2: draw the parameters
+
+Given the states, the model is ordinary conjugate Bayes. Define the sufficient statistics
+
+$$
+\begin{aligned}
+n_j&=\sum_t\ind{z_t=j} &&\text{time points in state }j\\
+S_j&=\sum_t x_t\,\ind{z_t=j} &&\text{total count in state }j\\
+N_{ij}&=\sum_{t=1}^{n-1}\ind{z_t=i,\,z_{t+1}=j} &&\text{moves from }i\text{ to }j
+\end{aligned}
+$$
+
+**The means.** Collect the terms of the joint density that involve $\lambda_j$:
+
+$$
+p(\lambda_j\mid\bz,\bx)\;\propto\;\underbrace{\lambda_j^{S_j}e^{-n_j\lambda_j}}_{\text{counts in state }j}\;\underbrace{\lambda_j^{a-1}e^{-b\lambda_j}}_{\text{prior}}=\lambda_j^{a+S_j-1}e^{-(b+n_j)\lambda_j}.
+$$
+
+This is the kernel of a gamma density, so
+
+$$
+\boxed{\;\lambda_j\mid\bz,\bx\;\sim\;\Ga(a+S_j,\;b+n_j)\;}
+$$ {#eq-gibbs-lambda}
+
+**The transition rows.** Moves out of state $i$ are multinomial, and the Dirichlet is its conjugate prior:
+
+$$
+p(\Gam_{i\cdot}\mid\bz)\;\propto\;\underbrace{\prod_j\gamma_{ij}^{N_{ij}}}_{\text{moves out of }i}\;\underbrace{\prod_j\gamma_{ij}^{\alpha-1}}_{\text{prior}}=\prod_j\gamma_{ij}^{\alpha+N_{ij}-1},
+$$
+
+and this is the kernel of a Dirichlet:
+
+$$
+\boxed{\;\Gam_{i\cdot}\mid\bz\;\sim\;\Dir(\alpha+N_{i1},\dots,\alpha+N_{im})\;}
+$$ {#eq-gibbs-gamma}
+
+To draw a Dirichlet vector, draw independent $\Ga(\alpha+N_{ij},1)$ variables and divide by their sum.
+
+::: {.algorithm}
+Gibbs sampler for a Poisson HMM
+
+1. Initialise $\lam$ and $\Gam$.
+2. Draw $\bz\mid\lam,\Gam,\bx$ with FFBS.
+3. Compute $n_j$, $S_j$ and $N_{ij}$.
+4. Draw $\lambda_j\mid\bz,\bx$ from @eq-gibbs-lambda for each $j$.
+5. Draw $\Gam_{i\cdot}\mid\bz$ from @eq-gibbs-gamma for each $i$.
+6. Record and return to step 2.
+:::
+
+## Code
+
+```{Rcpp cpp-gibbs, eval=FALSE}
+```
+
+::: {.callout-warning}
+## Shape and rate, or shape and scale?
+Our notation uses the *rate* $b$. The C function `R::rgamma(shape, scale)` takes the *scale*, hence `1.0 / (b + count[j])`. Mixing these up gives a sampler that runs smoothly and is wrong.
+:::
+
+## Results
+
+```{r}
+set.seed(2025)
+time <- system.time(
+  chains <- lapply(1:4, \(c) {
+    hmm_gibbs(x, sort(runif(2, 8, 35)), matrix(.5, 2, 2), 10000, 1000)
+  })
+)[["elapsed"]]
+tidy <- function(g) {
+  # relabel each draw so that lambda1 < lambda2
+  sw <- g$lambda[, 1] > g$lambda[, 2]
+  data.frame(
+    lambda1 = pmin(g$lambda[, 1], g$lambda[, 2]),
+    lambda2 = pmax(g$lambda[, 1], g$lambda[, 2]),
+    gamma12 = ifelse(sw, g$Gamma[2, 1, ], g$Gamma[1, 2, ]),
+    gamma21 = ifelse(sw, g$Gamma[1, 2, ], g$Gamma[2, 1, ])
+  )
+}
+arr <- simplify2array(lapply(chains, \(g) as.matrix(tidy(g))))
+arr <- posterior::as_draws_array(aperm(arr, c(1, 3, 2)))
+tab <- posterior::summarise_draws(
+  arr,
+  "mean",
+  "sd",
+  ~ quantile(.x, c(.025, .975)),
+  "rhat",
+  "ess_bulk"
+)
+knitr::kable(
+  tab,
+  digits = c(0, 3, 3, 3, 3, 3, 0),
+  caption = "Posterior summaries from 40,000 Gibbs draws."
+)
+```
+
+The estimates agree with [Metropolis–Hastings](06-metropolis.qmd) to Monte Carlo accuracy, although the two programs share almost no logic. Agreement between independent methods is strong evidence that both are correct.
+
+```{r}
+#| label: fig-gibbs
+#| fig-cap: "Joint posterior of the two means (left) and the two switching probabilities (right). The point is the maximum likelihood estimate."
+#| fig-height: 4.4
+#| code-fold: true
+g <- do.call(rbind, lapply(chains, tidy))
+s <- g[seq(1, nrow(g), 8), ]
+(ggplot(s, aes(lambda1, lambda2)) +
+  geom_point(alpha = .15, size = .9, colour = state_col[["1"]]) +
+  annotate("point", fit$lambda[1], fit$lambda[2], size = 4, colour = state_col[["2"]]) +
+  labs(x = expression(lambda[1]), y = expression(lambda[2]))) +
+  (ggplot(s, aes(gamma12, gamma21)) +
+    geom_point(alpha = .15, size = .9, colour = state_col[["1"]]) +
+    annotate(
+      "point",
+      fit$Gamma[1, 2],
+      fit$Gamma[2, 1],
+      size = 4,
+      colour = state_col[["2"]]
+    ) +
+    labs(x = expression(gamma[12]), y = expression(gamma[21])))
+```
+
+### The states come free
+
+The sampler draws the hidden states at every iteration. Averaging them gives $\Prob(z_t=j\mid\bx)$ with parameter uncertainty already included.
+
+```{r}
+#| label: fig-occupancy
+#| fig-cap: "Posterior probability that each year belonged to the active regime. The dashed line plugs in the ML estimate and ignores parameter uncertainty."
+#| fig-height: 3.7
+#| code-fold: true
+occ <- Reduce(
+  `+`,
+  lapply(chains, \(g) {
+    o <- g$occupancy
+    if (mean(g$lambda[, 1]) > mean(g$lambda[, 2])) o[, 2:1] else o
+  })
+) /
+  4
+u <- smooth_states(x, fit$lambda, fit$Gamma, c(.5, .5))$u
+d <- data.frame(year = earthquakes$year, p = occ[, 2], ml = u[, 2])
+ggplot(d, aes(year, p)) +
+  geom_area(fill = "#f0d3da") +
+  geom_line(colour = state_col[["2"]], linewidth = .9) +
+  geom_line(aes(y = ml), linetype = 2, colour = ink) +
+  labs(x = NULL, y = "Pr(active regime)")
+```
+
+## How well does it mix?
+
+```{r}
+#| label: fig-gibbs-acf
+#| fig-cap: "Autocorrelation of the draws. Gibbs is limited by the coupling between the parameters and the states."
+#| fig-height: 3.3
+#| code-fold: true
+ac <- do.call(
+  rbind,
+  lapply(names(par_lab), \(p) {
+    data.frame(
+      lag = 0:40,
+      r = acf(tidy(chains[[1]])[[p]], 40, plot = FALSE)$acf[, 1, 1],
+      par = factor(p, names(par_lab), par_lab)
+    )
+  })
+)
+ggplot(ac, aes(lag, r)) +
+  geom_col(width = .7, fill = state_col[["1"]]) +
+  facet_wrap(~par, nrow = 1, labeller = label_parsed) +
+  labs(x = "Lag", y = "Autocorrelation")
+```
+
+The parameters are updated given a complete state sequence, and that sequence was drawn given the old parameters. Each therefore holds the other back. The effect is mild here. It becomes severe for long series, where the complete data determine the parameters very precisely.
+
+## Strengths and weaknesses
+
+| Strengths | Weaknesses |
+|---|---|
+| No tuning at all | Needs conjugate, or easily sampled, conditionals |
+| Hidden states sampled as a by-product | Slow mixing when states overlap or $n$ is large |
+| Scales easily to many parameters | New emission model means new conditionals |
+| Missing data handled by one more draw | A stationary $\del(\Gam)$ breaks conjugacy |
+
+When one conditional is not standard, replace that draw with a Metropolis step. The result is **Metropolis-within-Gibbs**, and it is still valid.
+
+::: {.callout-tip}
+## Exercise
+Replace the Poisson with a normal emission $\N(\mu_j,\sigma_j^2)$. Derive the full conditionals for $\mu_j$ (normal) and $\sigma_j^2$ (inverse gamma), and change step 4. Steps 2, 3 and 5 stay the same. [Mixture models](../bayes/09-mixtures.qmd) has the derivation if you get stuck.
+:::
+
+## References
+
+::: {#refs}
+:::
