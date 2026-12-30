@@ -1,0 +1,200 @@
+---
+title: "Debugging and testing"
+subtitle: "Compiled code fails in ways R never does. Here is how to find out what went wrong, and how to know that a sampler is right."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+options(cli.unicode = FALSE) # keep test output plain
+```
+
+## Three kinds of failure
+
+| Kind | Symptom | Tool |
+|---|---|---|
+| Compile error | A wall of red text | Read the **first** error only |
+| Run-time error | R reports an error, or crashes | `Rcout`, bounds checks, sanitizers |
+| Wrong answer | No symptom at all | Tests |
+
+The third is the one that ruins papers.
+
+## Reading compiler errors
+
+Start at the top. Later errors are often caused by the first.
+
+| Message contains | Usual cause |
+|---|---|
+| `expected ';' before` | Missing semicolon on the **previous** line |
+| `'x' was not declared in this scope` | Typo, missing type, or missing `#include` |
+| `no matching function for call to` | Wrong number or type of arguments |
+| `cannot convert` | Types do not fit; you may need `as<T>()` |
+| `undefined reference` or `undefined symbol` | Declared but never defined, or a library is not linked |
+| `discards qualifiers` | Modifying something `const`, or calling a non-`const` member |
+
+## Errors and warnings from C++
+
+```{Rcpp}
+#include <Rcpp.h>
+
+// [[Rcpp::export]]
+double log_dirichlet(const Rcpp::NumericVector& p, const Rcpp::NumericVector& alpha) {
+  if (p.size() != alpha.size())
+    Rcpp::stop("Lengths differ: p has %d, alpha has %d.", p.size(), alpha.size());
+  if (std::abs(Rcpp::sum(p) - 1.0) > 1e-8)
+    Rcpp::warning("p sums to %.4f, not 1.", Rcpp::sum(p));
+  return R::lgammafn(Rcpp::sum(alpha)) - Rcpp::sum(Rcpp::lgamma(alpha)) +
+         Rcpp::sum((alpha - 1.0) * Rcpp::log(p));
+}
+```
+
+```{r}
+#| error: true
+log_dirichlet(c(0.2, 0.8), c(1, 1, 1))
+```
+
+`Rcpp::stop()` throws a C++ exception, which unwinds cleanly, runs destructors and arrives in R as an ordinary error. Never call `exit()` or `abort()`: they kill the user's session. Avoid R's C function `Rf_error()` too, because it jumps over destructors and leaks memory.
+
+Validate inputs in an R wrapper, where messages are easy to write, and keep the C++ lean.
+
+## When R crashes
+
+A segmentation fault means you touched memory that is not yours. Common causes are an index one past the end, a matrix with rows and columns swapped, an empty input, or an integer that overflowed.
+
+**Step 1: print.** Put `Rcpp::Rcout << "i = " << i << "\n";` in the loop and call `R_FlushConsole()` after it.
+
+**Step 2: check bounds.** In Rcpp vectors, replace `x[i]` with `x.at(i)`. Armadillo's `x(i)` checks bounds by default; `x[i]` and `x.at(i)` do not.
+
+::: {.callout-warning}
+## `.at()` means opposite things
+In Rcpp and the standard library, `.at(i)` **checks** the index. In Armadillo, `.at(i)` **skips** the check, and `(i)` performs it.
+:::
+
+**Step 3: sanitizers.** The compiler can instrument your program to catch bad memory access and undefined behaviour at the moment it happens. Add this to `~/.R/Makevars`, reinstall the package, and run your tests:
+
+```makefile
+CXXFLAGS = -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer
+```
+
+R itself usually needs to be started with the sanitizer library loaded. The easiest route is a ready-made container, `docker run --rm -ti rocker/r-devel-san`, or the sanitizer platforms of the **rhub** package.
+
+**Step 4: a debugger.** `R -d gdb`, then `run`, then source your script. After the crash, type `bt` to see where you were.
+
+Valgrind also finds uninitialised memory, slowly: `R -d "valgrind --track-origins=yes" -f test.R`.
+
+## Testing ordinary functions
+
+Use **testthat**, and always include the awkward inputs.
+
+```{Rcpp}
+#include <Rcpp.h>
+// [[Rcpp::export]]
+double lse(const Rcpp::NumericVector& x) {
+  if (x.size() == 0) return R_NegInf;
+  const double m = Rcpp::max(x);
+  if (!std::isfinite(m)) return m;
+  double s = 0;
+  for (double v : x) s += std::exp(v - m);
+  return m + std::log(s);
+}
+```
+
+```{r}
+library(testthat)
+test_that("log-sum-exp is correct and stable", {
+  x <- c(0.1, -2, 3)
+  expect_equal(lse(x), log(sum(exp(x)))) # against the obvious formula
+  expect_equal(lse(x + 1000), lse(x) + 1000) # a mathematical identity
+  expect_equal(lse(c(-Inf, 0)), 0) # edge cases
+  expect_equal(lse(numeric(0)), -Inf)
+  expect_true(is.finite(lse(c(-1e4, -1e4))))
+})
+```
+
+Good sources of tests: a slow but obviously correct R version, a closed-form special case, an identity that must hold, and extreme inputs.
+
+## Testing a sampler
+
+A sampler's output is random, so `expect_equal` is not enough. Use this ladder, from quick to thorough.
+
+**1. A known answer.** Choose a conjugate case and compare with the exact posterior, allowing for Monte Carlo error.
+
+**2. Limits.** With a very tight prior the posterior should equal the prior. With no data it should equal the prior exactly.
+
+**3. Two algorithms.** If Gibbs and Metropolis agree, both are probably right. We did this for [HMMs](../hmm/13-comparison.qmd).
+
+**4. Simulation-based calibration** [@talts2018]. This is the strongest general test. Repeat many times: draw $\theta^\ast$ from the prior, simulate data from the model, run the sampler, and record the rank of $\theta^\ast$ among the posterior draws. If everything is right, the ranks are **uniform**.
+
+$$
+\theta^\ast\sim\pi(\theta),\quad y\sim p(y\mid\theta^\ast),\quad \theta_1,\dots,\theta_L\sim p(\theta\mid y)\;\;\Longrightarrow\;\;\operatorname{rank}(\theta^\ast)\sim\text{Uniform}\{0,\dots,L\}.
+$$
+
+Here is a Gibbs sampler for a normal model in two versions. The buggy one uses the wrong constant for one prior parameter, a typical transcription slip.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// mu ~ N(0, 1), tau ~ Gamma(3, rate 2). Returns thinned draws of tau.
+// [[Rcpp::export]]
+NumericVector gibbs_tau(const NumericVector& y, int L, bool bug) {
+  const double n = y.size(), ybar = mean(y), ss = sum(pow(y - ybar, 2));
+  double tau = 1;
+  NumericVector out(L);
+  for (int i = -200; i < L * 10; ++i) {
+    const double q = 1 + n * tau, mu = R::rnorm(tau * n * ybar / q, 1 / std::sqrt(q));
+    const double rate = 2 + 0.5 * (ss + n * (mu - ybar) * (mu - ybar));
+    tau = R::rgamma(3 + 0.5 * n, 1.0 / rate);
+    if (bug)
+      tau = R::rgamma(3 + 0.5 * n, 1.0 / (rate - 1.0));  // prior rate mis-specified
+    if (i >= 0 && i % 10 == 9) out[i / 10] = tau;
+  }
+  return out;
+}
+```
+
+```{r}
+#| label: fig-sbc
+#| fig-cap: "Simulation-based calibration with 3,000 simulated data sets. Ranks from the correct sampler are flat within the grey 99% band. The bug, which changes one prior constant, shows up as a clear slope."
+#| fig-height: 3.8
+set.seed(2025)
+sbc <- function(bug) {
+  replicate(3000, {
+    tau <- rgamma(1, 3, 2)
+    y <- rnorm(5, rnorm(1), 1 / sqrt(tau))
+    sum(gibbs_tau(y, 99, bug) < tau)
+  })
+}
+d <- data.frame(
+  rank = c(sbc(FALSE), sbc(TRUE)),
+  v = rep(c("Correct sampler", "Sampler with a bug"), each = 3000)
+)
+b <- qbinom(c(.005, .995), 3000, 1 / 20)
+ggplot(d, aes(rank)) +
+  annotate("rect", xmin = -.5, xmax = 99.5, ymin = b[1], ymax = b[2], fill = rule) +
+  geom_histogram(
+    breaks = seq(-.5, 99.5, 5),
+    fill = state_col[["1"]],
+    colour = "white",
+    alpha = .85
+  ) +
+  facet_wrap(~v) +
+  labs(x = "Rank of the true value among 99 draws", y = "Count")
+```
+
+The buggy version runs without complaint and gives plausible numbers. Only the test exposes it.
+
+## A testing checklist
+
+- [ ] Zero-length, length-one, `NA`, `NaN`, `Inf` and very large inputs
+- [ ] Integer input where doubles are expected
+- [ ] The caller's data are unchanged afterwards
+- [ ] Same seed, same output
+- [ ] Agreement with a slow R version
+- [ ] For samplers: known answer, second algorithm, calibration
+- [ ] Clean under sanitizers
+
+## References
+
+::: {#refs}
+:::

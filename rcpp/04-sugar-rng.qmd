@@ -1,0 +1,233 @@
+---
+title: "Sugar and random numbers"
+subtitle: "R-style vector code inside C++, every distribution you know, and a first Gibbs sampler."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Rcpp sugar
+
+*Sugar* lets you write vector expressions in C++ that look like R.
+
+```cpp
+NumericVector z = (x - mean(x)) / sd(x);
+LogicalVector big = x > 2;
+double total = sum(ifelse(x > 0, x, 0.0));
+bool ok = is_true(all(x > 0));
+```
+
+| Kind | Functions |
+|---|---|
+| Arithmetic | `+ - * /`, `abs`, `exp`, `log`, `sqrt`, `pow`, `floor`, `round` |
+| Summaries | `sum`, `mean`, `var`, `sd`, `min`, `max`, `range`, `which_max` |
+| Cumulative | `cumsum`, `cumprod`, `diff` |
+| Logical | `ifelse`, `any`, `all`, `is_na` |
+| Sets | `unique`, `table`, `match`, `in`, `duplicated` |
+| Building | `seq_len`, `seq_along`, `rep`, `head`, `tail`, `rev`, `sample` |
+| Apply | `sapply`, `lapply`, `mapply`, `outer` |
+
+Sugar is also efficient. `x * 2 + y` creates no temporary vectors: it builds a recipe, and one loop evaluates it when you assign the result. This is called **lazy evaluation**.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double normal_loglik(const NumericVector& y, double mu, double sigma) {
+  return sum(dnorm(y, mu, sigma, true));  // vectorised, just like R
+}
+```
+
+```{r}
+y <- c(1.2, 0.4, 2.2)
+c(normal_loglik(y, 1, 2), sum(dnorm(y, 1, 2, log = TRUE)))
+```
+
+## Distributions, two ways
+
+There are two namespaces, and confusing them is a common stumble.
+
+| | `Rcpp::` | `R::` |
+|---|---|---|
+| Works on | Vectors | Single numbers |
+| Draws | `rnorm(n, mu, sd)` gives a `NumericVector` | `R::rnorm(mu, sd)` gives a `double` |
+| Densities | `dnorm(x, mu, sd, true)` | `R::dnorm(x, mu, sd, true)` |
+| Defaults | Yes | None: supply every argument |
+| Use it for | Whole vectors | Inside loops |
+
+::: {.callout-warning}
+## Two traps with parameters
+`R::rgamma(shape, scale)` and `R::rexp(scale)` take the **scale**, not the rate. For a rate $b$, pass `1.0 / b`. Also, the last two arguments of `R::pnorm(x, mu, sd, lower, log)` are integers and cannot be omitted.
+:::
+
+## Seeds and reproducibility
+
+Exported functions share R's random number stream, so `set.seed()` works.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+// [[Rcpp::export]]
+NumericVector three_draws() { return rnorm(3); }
+```
+
+```{r}
+set.seed(42)
+three_draws()
+set.seed(42)
+rnorm(3)
+```
+
+Rcpp arranges this with an object called `RNGScope`, created for you in every exported function. If you call R's generators from C++ that was *not* reached through an export, create one yourself.
+
+## Sampling from a discrete distribution
+
+Mixture models and HMMs do this constantly. Subtract probabilities from a uniform draw until it goes negative.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// weights need not sum to one
+int draw_index(const NumericVector& w) {
+  double u = R::unif_rand() * sum(w);
+  for (int k = 0; k < w.size() - 1; ++k) {
+    u -= w[k];
+    if (u < 0) return k;
+  }
+  return w.size() - 1;
+}
+
+// [[Rcpp::export]]
+IntegerVector draw_many(int n, NumericVector w) {
+  IntegerVector out(n);
+  for (int i = 0; i < n; ++i) out[i] = draw_index(w) + 1;
+  return out;
+}
+```
+
+```{r}
+set.seed(1)
+round(prop.table(table(draw_many(1e5, c(1, 2, 7)))), 3)
+```
+
+For a one-off draw, use sugar: `sample(3, 1, true, w)`.
+
+## A complete Gibbs sampler
+
+Model: $y_i\sim\N(\mu,1/\tau)$ with independent priors $\mu\sim\N(m_0,1/p_0)$ and $\tau\sim\Ga(a,b)$. The full conditionals are
+
+$$
+\begin{aligned}
+\mu\mid\tau,\mathbf y&\sim\N\!\left(\frac{p_0m_0+\tau n\bar y}{p_0+n\tau},\;\frac{1}{p_0+n\tau}\right),\\
+\tau\mid\mu,\mathbf y&\sim\Ga\!\left(a+\frac n2,\;b+\frac12\sum_i(y_i-\mu)^2\right).
+\end{aligned}
+$$ {#eq-normal-gibbs}
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+NumericMatrix gibbs_normal(const NumericVector& y, int n_iter, int warmup = 500,
+                           double m0 = 0, double p0 = 1e-4, double a = 0.01,
+                           double b = 0.01) {
+  const int n = y.size();
+  const double ybar = mean(y),
+               ss = sum(pow(y - ybar, 2));  // compute once, outside the loop
+  double mu = ybar, tau = 1.0;
+  NumericMatrix out(n_iter, 2);
+  colnames(out) = CharacterVector::create("mu", "sigma");
+
+  for (int i = -warmup; i < n_iter; ++i) {
+    if (i % 1000 == 0) checkUserInterrupt();  // lets the user press Stop
+    const double prec = p0 + n * tau;
+    mu = R::rnorm((p0 * m0 + tau * n * ybar) / prec, std::sqrt(1.0 / prec));
+    const double rss = ss + n * (mu - ybar) * (mu - ybar);  // no loop over the data
+    tau = R::rgamma(a + 0.5 * n, 1.0 / (b + 0.5 * rss));    // scale = 1 / rate
+    if (i >= 0) {
+      out(i, 0) = mu;
+      out(i, 1) = 1.0 / std::sqrt(tau);
+    }
+  }
+  return out;
+}
+```
+
+```{r}
+#| label: fig-gibbs-normal
+#| fig-cap: "20,000 draws from the C++ Gibbs sampler. Dashed lines mark the values used to simulate the data."
+#| fig-height: 3.6
+set.seed(1)
+y <- rnorm(40, mean = 5, sd = 2)
+time <- system.time(d <- gibbs_normal(y, 20000))[["elapsed"]]
+df <- data.frame(v = c(d), p = rep(c("mu", "sigma"), each = nrow(d)))
+ggplot(df, aes(v)) +
+  geom_histogram(bins = 60, fill = "#8fabd3") +
+  geom_vline(
+    data = data.frame(p = c("mu", "sigma"), t = c(5, 2)),
+    aes(xintercept = t),
+    linetype = 2,
+    linewidth = .9,
+    colour = state_col[["2"]]
+  ) +
+  facet_wrap(~p, scales = "free", labeller = label_parsed) +
+  labs(x = NULL, y = "Draws")
+```
+
+It took `r round(1000 * time)` milliseconds. Notice three habits in the code:
+
+1. **Sufficient statistics** (`ybar`, `ss`) are computed once, so the cost per iteration does not depend on $n$.
+2. **`checkUserInterrupt()`** is called now and then. Without it, a long run can only be stopped by killing R.
+3. **Warm-up** uses negative indices, so stored draws start at row 0.
+
+## Calling R from C++
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double call_r(Function f, double x) { return as<double>(f(x)); }
+```
+
+```{r}
+call_r(function(z) z^2 + 1, 3)
+```
+
+This is convenient, for example to let users supply their own log posterior. But each call pays the full price of an R function, a few hundred nanoseconds or more. Inside a hot loop it removes most of the benefit of C++. [Chapter 7](07-classes-templates.qmd) shows a fast alternative.
+
+::: {.callout-tip}
+## Exercises
+1. Write `rdirichlet_cpp(int n, NumericVector alpha)` that returns an `n` by `k` matrix.
+2. Change `gibbs_normal` to also return a posterior predictive draw at each iteration.
+3. Write a Metropolis sampler for a Poisson mean with a log-normal prior.
+
+<details><summary>Solution to 1</summary>
+
+```cpp
+// [[Rcpp::export]]
+NumericMatrix rdirichlet_cpp(int n, NumericVector alpha) {
+  const int k = alpha.size();
+  NumericMatrix out(n, k);
+  for (int i = 0; i < n; ++i) {
+    double s = 0;
+    for (int j = 0; j < k; ++j) s += out(i, j) = R::rgamma(alpha[j], 1.0);
+    for (int j = 0; j < k; ++j) out(i, j) /= s;
+  }
+  return out;
+}
+```
+
+</details>
+:::
+
+## Further reading
+
+@rcpp2011 explains how sugar works inside. The [Rcpp Gallery](https://gallery.rcpp.org) has many worked examples, Gibbs samplers included.
+
+::: {#refs}
+:::

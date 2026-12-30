@@ -1,0 +1,225 @@
+---
+title: "Under the hood"
+subtitle: "SEXPs, garbage collection, the C interface and external pointers. What Rcpp does for you, and how to work without it."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+You can use Rcpp for years without this chapter. Read it when you maintain a package, meet a strange crash, or want to read other people's C code.
+
+## Everything is a SEXP
+
+In R's C code every object, whether a vector, a function or an environment, is a `SEXP`: a pointer to a structure with a small header and some data.
+
+{{< include ../assets/diagrams/_sexp.qmd >}}
+
+| R type | C type code | Data access |
+|---|---|---|
+| double | `REALSXP` | `REAL(x)` gives `double*` |
+| integer, factor | `INTSXP` | `INTEGER(x)` |
+| logical | `LGLSXP` | `LOGICAL(x)` |
+| character | `STRSXP` | `STRING_ELT(x, i)` |
+| list | `VECSXP` | `VECTOR_ELT(x, i)` |
+| `NULL` | `NILSXP` | `R_NilValue` |
+
+A `NumericVector` is a thin wrapper that holds a `REALSXP`, remembers its data pointer, and tells the garbage collector that the object is in use.
+
+## The same function without Rcpp
+
+```{r}
+#| label: capi
+code <- '
+#include <R.h>
+#include <Rinternals.h>
+
+SEXP c_center(SEXP x) {
+  if (!isReal(x)) error("x must be a double vector");
+  const R_xlen_t n = XLENGTH(x);
+  const double *px = REAL(x);
+  double m = 0;
+  for (R_xlen_t i = 0; i < n; ++i) m += px[i];
+  m /= n;
+
+  SEXP out = PROTECT(allocVector(REALSXP, n));   /* tell the collector: hands off */
+  double *po = REAL(out);
+  for (R_xlen_t i = 0; i < n; ++i) po[i] = px[i] - m;
+  UNPROTECT(1);                                  /* balance every PROTECT */
+  return out;
+}'
+dir <- tempfile(); dir.create(dir); f <- file.path(dir, "center.c"); writeLines(code, f)
+R <- file.path(R.home("bin"), "R")
+log <- system2(R, c("CMD", "SHLIB", shQuote(f)), stdout = TRUE, stderr = TRUE)
+dyn.load(file.path(dir, paste0("center", .Platform$dynlib.ext)))
+.Call("c_center", c(1, 2, 6))
+```
+
+What Rcpp removes: type checks, `PROTECT` counting, conversion, and manual pointers.
+
+## Garbage collection and PROTECT
+
+R frees memory by finding objects that nothing refers to. A collection can start at **any** allocation. If you create an object in C and have not told R about it, the collector may destroy it while you are still using it. `PROTECT` puts the object on a list of things to keep, and `UNPROTECT(n)` removes the last `n`.
+
+```c
+SEXP a = allocVector(REALSXP, 10);
+SEXP b = allocVector(REALSXP, 10);   /* a may already be gone! */
+```
+
+Such bugs appear only when a collection happens at the wrong moment. `gctorture(TRUE)` forces one at every allocation, which makes them appear at once, very slowly. Rcpp objects protect themselves, which is the best single reason to use Rcpp.
+
+## What `compileAttributes()` writes
+
+For `double add(double x, double y)` with an export tag, Rcpp generates a C++ wrapper much like this:
+
+```cpp
+RcppExport SEXP _mypkg_add(SEXP xSEXP, SEXP ySEXP) {
+BEGIN_RCPP                                              // try {
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;                   // GetRNGstate() ... PutRNGstate()
+    Rcpp::traits::input_parameter<double>::type x(xSEXP);   // SEXP -> double
+    Rcpp::traits::input_parameter<double>::type y(ySEXP);
+    rcpp_result_gen = Rcpp::wrap(add(x, y));            // double -> SEXP
+    return rcpp_result_gen;
+END_RCPP                                                // } catch: turn into an R error
+}
+```
+
+and an R function that passes `x` and `y` to it with `.Call`. Three things to notice:
+
+- `RNGScope` is why `set.seed()` works.
+- `BEGIN_RCPP` and `END_RCPP` catch C++ exceptions, so they never escape into R, which would crash it.
+- `as<>` and `wrap()` do all the conversion.
+
+## Teaching Rcpp your own types
+
+Write a specialisation of `wrap` and `as`, and your struct crosses the border by itself.
+
+```{Rcpp}
+#include <RcppCommon.h>
+struct Draw {
+  double mu;
+  double sigma;
+};
+namespace Rcpp {
+template <>
+SEXP wrap(const Draw& d);  // declared before Rcpp.h
+template <>
+Draw as(SEXP x);
+}  // namespace Rcpp
+#include <Rcpp.h>
+namespace Rcpp {
+template <>
+SEXP wrap(const Draw& d) {
+  return List::create(_["mu"] = d.mu, _["sigma"] = d.sigma);
+}
+template <>
+Draw as(SEXP x) {
+  List l(x);
+  return Draw{as<double>(l["mu"]), as<double>(l["sigma"])};
+}
+}  // namespace Rcpp
+// [[Rcpp::export]]
+Draw rescale(Draw d, double k) { return Draw{d.mu * k, d.sigma * k}; }
+```
+
+```{r}
+str(rescale(list(mu = 1, sigma = 2), 10))
+```
+
+## External pointers
+
+`Rcpp::XPtr<T>` stores a C++ object in an R variable. When R collects the variable, a finaliser deletes the object. Use it for state that is expensive to rebuild: a factorised matrix, a compiled model, a database connection.
+
+```{Rcpp}
+#include <Rcpp.h>
+#include <random>
+
+struct Sampler {  // a resumable random-walk sampler
+  double x = 0;
+  long steps = 0;
+  std::mt19937_64 rng;
+  std::normal_distribution<double> z;
+  std::uniform_real_distribution<double> u;
+  explicit Sampler(unsigned seed) : rng(seed) {}
+  double step() {
+    const double y = x + 2.4 * z(rng);
+    ++steps;
+    if (std::log(u(rng)) < 0.5 * (x * x - y * y)) x = y;
+    return x;
+  }
+};
+
+// [[Rcpp::export]]
+Rcpp::XPtr<Sampler> sampler_new(unsigned seed) {
+  return Rcpp::XPtr<Sampler>(new Sampler(seed), true);
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector sampler_run(Rcpp::XPtr<Sampler> s, int n) {
+  Rcpp::NumericVector out(n);
+  for (double& v : out) v = s->step();  // continues from where it stopped
+  return out;
+}
+// [[Rcpp::export]]
+double sampler_steps(Rcpp::XPtr<Sampler> s) { return static_cast<double>(s->steps); }
+```
+
+```{r}
+s <- sampler_new(1)
+a <- sampler_run(s, 1000)
+b <- sampler_run(s, 9000)
+c(total_steps = sampler_steps(s), sd = sd(c(a, b)))
+```
+
+External pointers become null after `saveRDS()` and `readRDS()`. Store what is needed to rebuild the object as well.
+
+## Exceptions and long jumps
+
+R signals errors with `longjmp`, which leaps over C++ code without running destructors. C++ uses exceptions, which do run them. The two must never cross.
+
+| Situation | Do |
+|---|---|
+| Signal an error from C++ | `Rcpp::stop()` or `throw` |
+| Call an R function that may fail | Use `Rcpp::Function`; Rcpp turns R errors into exceptions |
+| Call the raw C API with C++ objects alive | Wrap the call in `Rcpp::unwindProtect` |
+| Inside a thread | Catch everything; report the error after joining |
+
+## ALTREP
+
+Since R 3.5, some vectors do not store their data. `1:1e9` holds only a start, a length and a step.
+
+```{r}
+x <- 1:1e9
+object.size(x)
+.Internal(inspect(x))
+```
+
+`object.size` reports the size the vector *would* have, while `inspect` shows that it is `compact`. Asking for its data pointer, which `IntegerVector` does, **materialises** the vector and allocates all four gigabytes. Keep this in mind before passing long sequences to C++.
+
+## Calling C++ from another package
+
+A package can offer its C++ functions to others. Put this in one source file, and `compileAttributes()` writes a header into `inst/include`:
+
+```cpp
+// [[Rcpp::interfaces(r, cpp)]]
+```
+
+Other packages then add `LinkingTo: yourpkg` and call `yourpkg::fun()` directly in C++. For template libraries, put the headers in `inst/include` yourself. That is how RcppArmadillo works.
+
+## Alternatives to Rcpp
+
+| Tool | Strength | Cost |
+|---|---|---|
+| **cpp11** | Header-only, no run-time dependency, copy-on-modify by default | Smaller toolbox, no sugar |
+| C with `.Call` | No dependency at all, fastest compile | Manual memory management |
+| **rextendr** (Rust) | Memory safety checked by the compiler | A second toolchain |
+| **Stan**, **TMB**, **nimble** | Automatic gradients, ready-made samplers | You write models, not general code |
+
+The official reference is *Writing R Extensions* [@writingrext].
+
+## References
+
+::: {#refs}
+:::

@@ -1,0 +1,99 @@
+---
+title: "Rcpp: C++ for R programmers"
+subtitle: "From your first compiled function to a tested package, with Bayesian samplers as the working examples. No C++ is assumed."
+---
+
+R is pleasant to write and slow to loop. C++ is the opposite. **Rcpp** joins them: you write the one slow function in C++ and call it from R as if it had always been there [@rcpp2011]. Thousands of CRAN packages use it, **lme4** and **rstan** among them.
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## See the difference
+
+A random-walk Metropolis sampler cannot be vectorised, because each draw depends on the one before. That makes it an ideal candidate. Here are the same ten lines in both languages, targeting a standard normal.
+
+::: {.panel-tabset}
+### R
+```{r}
+metropolis_r <- function(n, s) {
+  out <- numeric(n)
+  x <- 0
+  for (i in seq_len(n)) {
+    y <- x + rnorm(1, 0, s)
+    if (log(runif(1)) < (x^2 - y^2) / 2) {
+      x <- y
+    }
+    out[i] <- x
+  }
+  out
+}
+```
+
+### C++
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+NumericVector metropolis_cpp(int n, double s) {
+  NumericVector out(n);
+  double x = 0;
+  for (int i = 0; i < n; ++i) {
+    double y = x + R::rnorm(0, s);
+    if (std::log(R::runif(0, 1)) < (x * x - y * y) / 2) x = y;
+    out[i] = x;
+  }
+  return out;
+}
+```
+:::
+
+```{r}
+set.seed(1)
+a <- metropolis_r(1e5, 2.4)
+set.seed(1)
+b <- metropolis_cpp(1e5, 2.4)
+identical(a, b) # same seed, same draws, bit for bit
+bm <- bench::mark(
+  R = metropolis_r(1e5, 2.4),
+  cpp = metropolis_cpp(1e5, 2.4),
+  check = FALSE,
+  min_iterations = 5
+)
+bm[, c("expression", "median", "mem_alloc")]
+```
+
+The compiled version is about `r round(as.numeric(bm$median[1]) / as.numeric(bm$median[2]))` times faster on this machine, and it gives *identical* output because both use R's random number generator.
+
+## The road ahead
+
+| Level | Chapters | By the end you can |
+|---|---|---|
+| **Beginner** | [1. Your first function](01-first-function.qmd), [2. C++ for R users](02-cpp-basics.qmd), [3. Rcpp data types](03-types.qmd) | Move a slow loop from R to C++ and get the same answer |
+| **Intermediate** | [4. Sugar and random numbers](04-sugar-rng.qmd), [5. The standard library](05-stl.qmd), [6. Linear algebra](06-armadillo.qmd) | Write a Gibbs sampler for a regression model |
+| **Expert** | [7. Classes and templates](07-classes-templates.qmd), [8. Performance](08-performance.qmd), [9. Debugging and testing](09-debug-test.qmd) | Design reusable samplers, run chains in parallel, and trust the results |
+| **Developer** | [10. Building a package](10-packages.qmd), [11. Under the hood](11-internals.qmd), [12. Exercises](12-exercises.qmd) | Ship a package that passes `R CMD check` |
+
+## When not to use C++
+
+Compiled code costs you compile time, harder debugging and a toolchain on every user's machine. Try these first.
+
+1. **Vectorise.** `x * 2` already runs in C.
+2. **Find the real bottleneck.** Profile with `profvis::profvis()`. It is often not where you think.
+3. **Use a package that has done it,** such as **data.table** or **matrixStats**.
+
+Reach for C++ when you have a loop where each step depends on the last (MCMC, filters, recursions), when you call a tiny function millions of times, or when you need a data structure R lacks.
+
+::: {.callout-note}
+## Reading order for Bayesian statisticians
+Chapters 1 to 4, then [Markov chain Monte Carlo](../bayes/03-mcmc.qmd), then chapter 6 and [Bayesian regression](../bayes/04-regression.qmd), then chapters 7 and 8. The [HMM samplers](../hmm/07-gibbs.qmd) make a good graduation project.
+:::
+
+## References
+
+@rcppintro2018 is a short, friendly introduction. @rcppbook2013 is the full book by Rcpp's lead author. @advr2019 has an excellent chapter on Rcpp.
+
+::: {#refs}
+:::

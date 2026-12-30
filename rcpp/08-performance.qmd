@@ -1,0 +1,375 @@
+---
+title: "Performance"
+subtitle: "Measure, fix the algorithm, respect the cache, stop copying, then go parallel. In that order."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Measure first
+
+Intuition about speed is usually wrong. Use two tools.
+
+- **Profile** to find where time goes: `profvis::profvis({ my_analysis() })`.
+- **Benchmark** to compare alternatives: `bench::mark(a(), b())`. It reports the median time and memory, and checks that the results are equal.
+
+Test with realistic sizes. A function that is quicker at $n=100$ may be slower at $n=10^6$.
+
+### Timing the parts of a C++ function
+
+R's profiler sees a compiled function as one block. To look inside, use `Rcpp::Timer`. Here are the kinds of work found in most samplers, each done a million times.
+
+```{Rcpp}
+#include <Rcpp.h>
+#include <Rcpp/Benchmark/Timer.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+NumericVector where_time_goes(int n) {
+  NumericVector x(n), y(n);
+  double s1 = 0, s2 = 0;
+  Timer timer;
+  timer.step("start");
+  for (int i = 0; i < n; ++i) y[i] = R::rgamma(2.5, 1.0);
+  timer.step("gamma draw");
+  for (int i = 0; i < n; ++i) x[i] = R::norm_rand();
+  timer.step("normal draw");
+  for (int i = 0; i < n; ++i) y[i] = std::exp(-0.5 * x[i] * x[i]);
+  timer.step("exponential");
+  for (int i = 0; i < n; ++i) s1 += x[i] * y[i];
+  timer.step("multiply, x[i]");
+  const double *px = x.begin(), *py = y.begin();
+  for (int i = 0; i < n; ++i) s2 += px[i] * py[i];
+  timer.step("multiply, pointer");
+  if (s1 != s2)
+    stop("the two sums should agree");  // using the results keeps the loops alive
+  return NumericVector(timer);          // nanoseconds since an arbitrary origin
+}
+```
+
+```{r}
+#| label: fig-costs
+#| fig-cap: "What one operation costs, in nanoseconds. Random draws dominate. The last two bars do the same arithmetic."
+#| fig-height: 3.2
+set.seed(1)
+cost <- rowMeans(replicate(10, diff(where_time_goes(1e6)))) / 1e6
+d <- data.frame(op = factor(names(cost), rev(names(cost))), cost)
+ggplot(d, aes(cost, op)) +
+  geom_col(fill = state_col[["1"]], width = .65) +
+  geom_text(
+    aes(label = sprintf("%.1f", cost)),
+    hjust = -.25,
+    family = "Course",
+    size = 4.6,
+    colour = ink
+  ) +
+  scale_x_continuous(expand = expansion(c(0, .1))) +
+  labs(x = "Nanoseconds per operation", y = NULL)
+```
+
+Two lessons:
+
+- **Count the random draws first.** One gamma draw costs as much as many multiplications. If a parameter can be integrated out, you save its draw altogether.
+- **In the hottest loops, read through a pointer.** Recent versions of Rcpp check every `x[i]` against the length of the vector. That check is a kindness while you develop. In a tight loop, `const double* p = x.begin()` avoids it. You can also switch the checks off for a whole file with `#define RCPP_NO_BOUNDS_CHECK` above the first `#include`.
+
+For a full picture of compiled code, use the system's own profiler: `perf record -g R -f script.R` on Linux, or Instruments on macOS.
+
+## 1. The algorithm
+
+No compiler flag rescues a bad algorithm. A Gibbs sampler for a normal model can recompute $\sum(y_i-\mu)^2$ over all $n$ points at every iteration, or use the identity
+
+$$
+\sum_i(y_i-\mu)^2=\sum_i(y_i-\bar y)^2+n(\bar y-\mu)^2 .
+$$
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double rss_loop(const NumericVector& y, const NumericVector& mu) {  // O(n) per draw
+  double acc = 0;
+  for (double m : mu) {
+    double s = 0;
+    for (double v : y) s += (v - m) * (v - m);
+    acc += s;
+  }
+  return acc;
+}
+// [[Rcpp::export]]
+double rss_smart(const NumericVector& y, const NumericVector& mu) {  // O(1) per draw
+  const double n = y.size(), ybar = mean(y), ss = sum(pow(y - ybar, 2));
+  double acc = 0;
+  for (double m : mu) acc += ss + n * (ybar - m) * (ybar - m);
+  return acc;
+}
+```
+
+```{r}
+set.seed(1)
+y <- rnorm(1e5)
+mu <- rnorm(1000)
+bench::mark(rss_loop(y, mu), rss_smart(y, mu))[, c("expression", "median")]
+```
+
+Sufficient statistics, computed once, are the biggest win in Bayesian computing.
+
+## 2. The memory
+
+The processor is far faster than main memory, so it keeps recently used data in a small **cache**, fetched 64 bytes (eight doubles) at a time.
+
+```{=html}
+<div data-viz="cache"></div>
+```
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double sum_by_col(const NumericMatrix& X) {
+  const int n = X.nrow(), p = X.ncol();  // look the sizes up once
+  double s = 0;
+  for (int j = 0; j < p; ++j)
+    for (int i = 0; i < n; ++i) s += X(i, j);
+  return s;
+}
+// [[Rcpp::export]]
+double sum_by_row(const NumericMatrix& X) {
+  const int n = X.nrow(), p = X.ncol();
+  double s = 0;
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < p; ++j) s += X(i, j);
+  return s;
+}
+```
+
+```{r}
+#| label: fig-cache
+#| fig-cap: "Time per element for the two loop orders. The code does the same arithmetic. Only the order of memory access differs, and the gap opens once the matrix outgrows the cache."
+#| fig-height: 3.8
+ns <- c(50, 100, 200, 400, 800, 1600, 3200)
+res <- do.call(
+  rbind,
+  lapply(ns, function(k) {
+    X <- matrix(1, k, k)
+    b <- bench::mark(sum_by_col(X), sum_by_row(X), check = FALSE, min_time = .15)
+    data.frame(
+      n = k,
+      ns = as.numeric(b$median) * 1e9 / k^2,
+      order = c("Down columns", "Along rows")
+    )
+  })
+)
+ggplot(res, aes(n, ns, colour = order)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 2.6) +
+  scale_x_log10(breaks = ns) +
+  expand_limits(y = 0) +
+  scale_colour_manual(values = unname(state_col[2:1]), name = NULL) +
+  labs(x = "Matrix size, n by n (log scale)", y = "Nanoseconds per element")
+```
+
+At $3200\times3200$, walking along rows takes `r round(res$ns[res$n == 3200 & res$order == "Along rows"] / res$ns[res$n == 3200 & res$order == "Down columns"], 1)` times as long.
+
+## 3. Copies and allocations
+
+| Costly habit | Fix |
+|---|---|
+| Passing `arma::mat X` by value | `const arma::mat& X` |
+| Creating a vector inside a loop | Create it once outside and overwrite it |
+| `push_back` on a `NumericVector` | Allocate up front, or use `std::vector` |
+| `NumericVector` for an integer input | Match the types, or R converts and copies |
+| `M.row(i)` repeatedly in a loop | Transpose once and use `M.col(i)` |
+| `j < X.ncol()` as a loop condition | Store it first: `const int p = X.ncol();`. Rcpp looks the attribute up on every call |
+
+## 4. The compiler
+
+Flags matter less than people hope. R compiles packages with `-O2` by default. For your own machine you can put stronger flags in `~/.R/Makevars`:
+
+```makefile
+CXXFLAGS   = -O3 -march=native -Wall     # used when no C++ standard is requested
+CXX17FLAGS = -O3 -march=native -Wall     # used when the code asks for C++17
+```
+
+Add the matching line for any other standard you request, such as `CXX20FLAGS`.
+
+::: {.callout-warning}
+## Not in a package
+Never put `-O3`, `-march=native` or `-Wall` in a package's `src/Makevars`. CRAN rejects them, and a binary built with `-march=native` crashes on older machines.
+:::
+
+**`-ffast-math` is dangerous for statisticians.** It lets the compiler assume that `NA`, `NaN` and `Inf` never occur, so your missing-value checks silently disappear.
+
+**BLAS** is often the biggest free gain. Large matrix products are handed to a library called BLAS, and R's default is slow. Installing OpenBLAS or MKL can speed them up many times without touching your code. See which one you have with `sessionInfo()`.
+
+## 5. Parallel chains
+
+MCMC chains are independent, so running one per core is the easiest parallelism there is.
+
+### The simple way: processes
+
+```r
+library(parallel)
+fits <- mclapply(1:4, function(chain) {      # not available on Windows
+  set.seed(chain)
+  my_sampler(y)
+}, mc.cores = 4)
+```
+
+This needs no change to your C++. Try it first.
+
+### The fast way: threads
+
+Threads share memory and start instantly. RcppParallel gives a portable interface.
+
+::: {.callout-important}
+## The law of threads
+**Never touch R from a worker thread.** No `Rcpp::` objects created, no `R::rnorm`, no `Rcout`, no `stop()`. R is not thread safe, and breaking this rule causes crashes that appear at random. Read inputs through `RVector` or `RMatrix`, write to your own slot, and use a C++ random generator.
+:::
+
+```{Rcpp}
+// [[Rcpp::depends(RcppParallel)]]
+#include <Rcpp.h>
+#include <RcppParallel.h>
+#include <random>
+
+// Each chain samples the t3 posterior of a location parameter
+struct Chains : public RcppParallel::Worker {
+  const RcppParallel::RVector<double> y;  // safe views of R memory
+  RcppParallel::RMatrix<double> out;
+  const std::vector<unsigned> seeds;
+
+  Chains(const Rcpp::NumericVector& y, Rcpp::NumericMatrix& out,
+         std::vector<unsigned> seeds)
+      : y(y), out(out), seeds(std::move(seeds)) {}
+
+  double log_post(double m) const {
+    double s = 0;
+    for (std::size_t i = 0; i < y.length(); ++i)
+      s -= 2.0 * std::log1p((y[i] - m) * (y[i] - m) / 3.0);
+    return s;
+  }
+  void operator()(std::size_t begin, std::size_t end) override {
+    for (std::size_t c = begin; c < end; ++c) {  // one column per chain
+      std::mt19937_64 rng(seeds[c]);             // one generator per chain
+      std::normal_distribution<double> norm(0, 1);
+      std::uniform_real_distribution<double> unif(0, 1);
+      double x = 3 * norm(rng), lp = log_post(x);
+      for (std::size_t i = 0; i < out.nrow(); ++i) {
+        const double p = x + 0.35 * norm(rng), lq = log_post(p);
+        if (std::log(unif(rng)) < lq - lp) {
+          x = p;
+          lp = lq;
+        }
+        out(i, c) = x;
+      }
+    }
+  }
+};
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix run_chains(Rcpp::NumericVector y, int n, int chains,
+                               bool parallel) {
+  Rcpp::NumericMatrix out(n, chains);
+  std::vector<unsigned> seeds(chains);
+  for (auto& s : seeds)
+    s = static_cast<unsigned>(R::unif_rand() * 4294967295.0);  // from set.seed()
+  Chains work(y, out, seeds);
+  if (parallel)
+    RcppParallel::parallelFor(0, chains, work, 1);
+  else
+    work(0, chains);
+  return out;
+}
+```
+
+```{r}
+set.seed(1)
+y <- rt(200, 3)
+set.seed(9)
+a <- run_chains(y, 5000, 4, TRUE)
+set.seed(9)
+b <- run_chains(y, 5000, 4, FALSE)
+identical(a, b) # the answer does not depend on scheduling
+bm <- bench::mark(
+  serial = run_chains(y, 50000, 4, FALSE),
+  parallel = run_chains(y, 50000, 4, TRUE),
+  check = FALSE,
+  min_iterations = 15
+)
+bm[, c("expression", "min", "median")]
+c(rhat = posterior::rhat(a))
+```
+
+The machine that built this page has `r parallel::detectCores()` cores, so the best one can hope for is a factor of about `r parallel::detectCores()`. Comparing the fastest runs, which are the least disturbed by other programs, gives `r sprintf("%.1f", as.numeric(bm$min[1]) / as.numeric(bm$min[2]))`.
+
+::: {.callout-note}
+## Seeds for parallel chains
+Seeding each generator separately is adequate for a handful of chains. For large simulations use generators designed for parallel streams, such as those in **dqrng** or **sitmo**, which guarantee that streams do not overlap.
+:::
+
+### OpenMP: one line, with caveats
+
+OpenMP splits a single loop across threads. It suits likelihoods with very many independent terms.
+
+```{Rcpp}
+// [[Rcpp::plugins(openmp)]]
+#include <Rcpp.h>
+
+// [[Rcpp::export]]
+double t_loglik(const Rcpp::NumericVector& y, double mu, double nu, int threads) {
+  const double* p = y.begin();  // a plain pointer: no R inside the loop
+  const R_xlen_t n = y.size();
+  double s = 0;
+#pragma omp parallel for reduction(+ : s) num_threads(threads)
+  for (R_xlen_t i = 0; i < n; ++i) s += std::log1p((p[i] - mu) * (p[i] - mu) / nu);
+  return -0.5 * (nu + 1) * s;
+}
+```
+
+```{r}
+y <- rt(2e6, 4)
+bench::mark(
+  `1 thread` = t_loglik(y, 0, 4, 1),
+  `2 threads` = t_loglik(y, 0, 4, 2),
+  min_iterations = 10
+)[, c("expression", "median")]
+```
+
+`reduction(+ : s)` gives each thread its own copy of `s` and adds them at the end. Without it the threads overwrite one another, and the answer is wrong in a different way each time.
+
+- Apple's compiler has no OpenMP by default. In a package, use the variable `$(SHLIB_OPENMP_CXXFLAGS)` in `Makevars`, and make sure the code still works without it.
+- Starting threads costs microseconds. Below about 10,000 terms the serial loop wins.
+- Do not nest it inside parallel chains. Use your cores for chains first.
+
+### Amdahl's law
+
+If a fraction $f$ of the work can run in parallel on $k$ cores, the speed-up is
+
+$$
+S(k)=\frac{1}{(1-f)+f/k}\;\le\;\frac{1}{1-f}.
+$$
+
+With 90% parallel code you can never exceed ten times. Reduce the serial part before buying more cores. For MCMC, remember that every chain needs its own warm-up, which does not shrink.
+
+## The checklist
+
+1. Profile. Is this really the slow part?
+2. Can R do it vectorised, or has a package done it?
+3. Improve the algorithm: sufficient statistics, caching, recursion.
+4. Move the loop to C++.
+5. Fix loop order and copies.
+6. Run chains in parallel.
+7. Judge samplers by **effective samples per second**, not iterations per second.
+
+The last point matters most. A sampler ten times faster per iteration but fifty times more autocorrelated is five times *slower*. See the [HMM comparison](../hmm/13-comparison.qmd).
+
+## Further reading
+
+@advr2019 has two chapters on measuring and improving performance in R. The [RcppParallel site](https://rcppcore.github.io/RcppParallel/) has more examples of parallel loops.
+
+::: {#refs}
+:::

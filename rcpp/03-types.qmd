@@ -1,0 +1,272 @@
+---
+title: "Rcpp data types"
+subtitle: "Vectors, matrices, lists and data frames in C++, and the sharing rule that surprises everyone once."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The family
+
+Each R type has an Rcpp class.
+
+| R | Vector | Matrix | One element |
+|---|---|---|---|
+| `numeric` | `NumericVector` | `NumericMatrix` | `double` |
+| `integer` | `IntegerVector` | `IntegerMatrix` | `int` |
+| `logical` | `LogicalVector` | `LogicalMatrix` | `int` (three values) |
+| `character` | `CharacterVector` | `CharacterMatrix` | `String` |
+| `list` | `List` | none | `SEXP` |
+| `data.frame` | `DataFrame` | none | none |
+| `function` | `Function` | none | none |
+
+## Vectors
+
+```cpp
+NumericVector a(10);                      // ten zeros
+NumericVector b(10, 1.5);                 // ten copies of 1.5
+NumericVector c = {1, 2, 3};              // from values
+NumericVector d = NumericVector::create(  // with names
+    _["mean"] = 0.5, _["sd"] = 1.2);
+NumericVector e = no_init(1000000);  // uninitialised: fast, fill it all!
+
+a.size();        // length
+a[0];            // first element
+d["mean"];       // element by name
+d.names();       // the names
+c.push_back(4);  // append: legal, but see the warning below
+```
+
+::: {.callout-warning}
+## Never grow a vector with `push_back` on an Rcpp vector
+Each call copies the entire vector. Allocate the full length first, or collect into a `std::vector<double>`, which grows efficiently ([Chapter 5](05-stl.qmd)).
+:::
+
+## The sharing rule
+
+An Rcpp vector does not contain the numbers. It is a small object pointing at R's memory.
+
+{{< include ../assets/diagrams/_sexp.qmd >}}
+
+This makes calls fast, since passing a vector of a billion numbers copies nothing. It also has a consequence.
+
+```{=html}
+<div data-viz="proxy"></div>
+```
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+NumericVector double_bad(NumericVector x) {
+  for (int i = 0; i < x.size(); ++i) x[i] *= 2;
+  return x;
+}
+
+// [[Rcpp::export]]
+NumericVector double_good(NumericVector x) {
+  NumericVector out = clone(x);  // a real copy
+  for (int i = 0; i < out.size(); ++i) out[i] *= 2;
+  return out;
+}
+```
+
+```{r}
+x <- c(1, 2, 3)
+y <- double_good(x)
+x # untouched
+x <- c(1, 2, 3)
+y <- double_bad(x)
+x # the caller's x has changed!
+```
+
+R users expect functions to leave their arguments alone, and `double_bad` breaks that promise. **If you modify an input, `clone()` it first.** If you only read it, declare it `const NumericVector&`.
+
+::: {.callout-note collapse="true"}
+## A twist: sometimes a copy happens anyway
+```{r}
+x <- 1:3
+y <- double_bad(x)
+x
+```
+`1:3` is an integer vector and the function wants doubles, so Rcpp had to convert it, which made a new vector. The bug hides in tests that use integers and appears with real data. Always test with doubles.
+:::
+
+## Matrices
+
+```cpp
+NumericMatrix M(3, 4);                        // 3 rows, 4 columns, zeros
+M(0, 1) = 5;                                  // round brackets: row 0, column 1
+M.nrow();                                     // number of rows
+M.ncol();                                     // number of columns
+M(_, 1);                                      // column 1 (a reference, not a copy)
+M(0, _) = NumericVector::create(1, 2, 3, 4);  // set a row
+```
+
+R stores matrices **column by column**. Walking down a column reads neighbouring memory; walking along a row jumps. Put the row index in the *inner* loop, as below. [Chapter 8](08-performance.qmd) shows how much this matters.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+NumericVector col_means(const NumericMatrix& X) {
+  const int n = X.nrow(), p = X.ncol();
+  NumericVector out(p);
+  for (int j = 0; j < p; ++j) {  // columns outside
+    double s = 0;
+    for (int i = 0; i < n; ++i) s += X(i, j);
+    out[j] = s / n;
+  }
+  return out;
+}
+```
+
+```{r}
+X <- matrix(rnorm(20), 5)
+all.equal(col_means(X), colMeans(X))
+```
+
+## Lists: returning several things
+
+A function returns one object, so bundle results in a `List`. This is how every sampler on this site returns its output.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// Posterior for a normal mean and variance with a normal-inverse-gamma prior
+// [[Rcpp::export]]
+List nig_posterior(const NumericVector& y, double m0, double k0, double a0, double b0) {
+  const double n = y.size(), ybar = mean(y);
+  const double kn = k0 + n, mn = (k0 * m0 + n * ybar) / kn, an = a0 + n / 2;
+  const double bn = b0 + 0.5 * sum(pow(y - ybar, 2)) +
+                    k0 * n * pow(ybar - m0, 2) / (2 * kn);
+  return List::create(_["mean"] = mn, _["kappa"] = kn, _["shape"] = an, _["rate"] = bn,
+                      _["sigma2_mean"] = bn / (an - 1));
+}
+```
+
+```{r}
+set.seed(2)
+str(nig_posterior(rnorm(50, 10, 3), 0, 0.01, 2, 2))
+```
+
+To read a list, convert each element: `double a = as<double>(prior["a"]);`. In a tight loop, pull elements out once before the loop starts.
+
+## Data frames
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+DataFrame summarise_groups(DataFrame df) {
+  IntegerVector g = df["group"];  // factor codes, starting at 1
+  NumericVector y = df["y"];
+  const int k = max(g);
+  NumericVector total(k);
+  IntegerVector n(k);
+  for (int i = 0; i < y.size(); ++i) {
+    total[g[i] - 1] += y[i];
+    n[g[i] - 1]++;
+  }
+  return DataFrame::create(_["group"] = seq_len(k), _["n"] = n,
+                           _["mean"] = total / as<NumericVector>(n));
+}
+```
+
+```{r}
+summarise_groups(data.frame(group = factor(iris$Species), y = iris$Sepal.Length))
+```
+
+## Missing values
+
+| Type | Missing value | Test |
+|---|---|---|
+| `double` | `NA_REAL` | `NumericVector::is_na(v)`; `ISNAN(v)` also catches `NaN` |
+| `int` | `NA_INTEGER` | `v == NA_INTEGER` |
+| logical | `NA_LOGICAL` | `v == NA_LOGICAL` |
+| string | `NA_STRING` | `v == NA_STRING` |
+
+`NA_INTEGER` is stored as the smallest possible integer, −2147483648. If you do arithmetic on it in C++, you get nonsense without a warning. For doubles, `NA` spreads through arithmetic as you expect.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double mean_na(const NumericVector& x, bool na_rm = false) {
+  double s = 0;
+  int n = 0;
+  for (double v : x) {
+    if (ISNAN(v)) {
+      if (na_rm)
+        continue;
+      else
+        return NA_REAL;
+    }
+    s += v;
+    ++n;
+  }
+  return s / n;
+}
+```
+
+```{r}
+z <- c(1, NA, 3)
+c(mean_na(z), mean_na(z, na_rm = TRUE))
+```
+
+## Attributes and names
+
+```cpp
+x.names() = CharacterVector::create("a", "b");
+x.attr("class") = "my_draws";
+colnames(M) = CharacterVector::create("alpha", "beta");
+List out = List::create(...);  out.attr("class") = "mcmc_fit";   // now S3 methods work
+```
+
+::: {.callout-tip}
+## Exercises
+1. Write `row_max(NumericMatrix X)`. Check it against `apply(X, 1, max)`.
+2. Write a function that returns the running mean of a vector, the plot you make for every MCMC chain.
+3. Explain why this prints 0: `NumericVector a = {1, 2}; NumericVector b = a; b[0] = 0; Rcout << a[0];`
+
+<details><summary>Solutions</summary>
+
+```cpp
+// [[Rcpp::export]]
+NumericVector row_max(NumericMatrix X) {
+  NumericVector out(X.nrow(), R_NegInf);
+  for (int j = 0; j < X.ncol(); ++j)
+    for (int i = 0; i < X.nrow(); ++i)
+      if (X(i, j) > out[i]) out[i] = X(i, j);
+  return out;
+}
+// [[Rcpp::export]]
+NumericVector running_mean(NumericVector x) {
+  NumericVector out(x.size());
+  double s = 0;
+  for (int i = 0; i < x.size(); ++i) {
+    s += x[i];
+    out[i] = s / (i + 1);
+  }
+  return out;
+}
+```
+
+3. `b = a` copies the label, not the numbers. Both names refer to the same memory.
+
+</details>
+:::
+
+## Further reading
+
+@rcppbook2013 describes every class in this chapter in detail.
+
+::: {#refs}
+:::

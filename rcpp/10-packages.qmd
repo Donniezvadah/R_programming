@@ -1,0 +1,178 @@
+---
+title: "Building a package"
+subtitle: "Turn a loose .cpp file into something other people can install, trust and cite. A complete worked example is included."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+`sourceCpp()` is for exploring. Once you use a function in a second project, put it in a package. You get documentation, tests, automatic compilation and one-line installation.
+
+The example in this chapter is **gibbslm**, a small package that fits a Bayesian regression with the sampler from [Chapter 6](06-armadillo.qmd). Its full source is [on GitHub](https://github.com/Donniezvadah/R_programming/tree/main/rcpp/gibbslm). It passes `R CMD check` with no errors, warnings or notes.
+
+## Create the skeleton
+
+```r
+usethis::create_package("gibbslm")
+usethis::use_rcpp_armadillo()     # or use_rcpp()
+usethis::use_mit_license()
+usethis::use_testthat()
+usethis::use_git()
+```
+
+```text
+gibbslm/
+├── DESCRIPTION           name, version, dependencies
+├── NAMESPACE             what is exported (generated)
+├── LICENSE
+├── R/
+│   ├── gibbs_lm.R        user-facing functions, with documentation
+│   ├── gibbslm-package.R package-level settings
+│   └── RcppExports.R     generated: do not edit
+├── src/
+│   ├── gibbs.cpp         your C++
+│   ├── Makevars          compiler settings
+│   ├── Makevars.win      the same, for Windows
+│   └── RcppExports.cpp   generated: do not edit
+├── man/                  help pages (generated)
+└── tests/testthat/       tests
+```
+
+## DESCRIPTION
+
+```{r}
+#| echo: false
+#| results: asis
+cat(
+  "```yaml\n",
+  paste(readLines("gibbslm/DESCRIPTION"), collapse = "\n"),
+  "\n```\n",
+  sep = ""
+)
+```
+
+| Field | Rcpp packages need |
+|---|---|
+| `Imports: Rcpp` | Rcpp at run time |
+| `LinkingTo: Rcpp, RcppArmadillo` | Their C++ headers at compile time |
+
+## The C++ side
+
+The file in `src/` looks like one you would use with `sourceCpp`, minus the `Rcpp::depends` line, because `LinkingTo` does that job.
+
+```{r}
+#| echo: false
+#| results: asis
+cat(
+  "```cpp\n",
+  paste(readLines("gibbslm/src/gibbs.cpp"), collapse = "\n"),
+  "\n```\n",
+  sep = ""
+)
+```
+
+`src/Makevars` links the linear algebra libraries that Armadillo uses:
+
+```makefile
+PKG_LIBS = $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)
+```
+
+To require a particular C++ standard, add `CXX_STD = CXX20`. R 4.3 and later use C++17 by default. Leave out optimisation and warning flags.
+
+## The R side: a thin, careful wrapper
+
+Users should never call the C++ function directly. The wrapper checks inputs, builds matrices, names the output and gives it a class.
+
+```{r}
+#| echo: false
+#| results: asis
+cat(
+  "```r\n",
+  paste(readLines("gibbslm/R/gibbs_lm.R"), collapse = "\n"),
+  "\n```\n",
+  sep = ""
+)
+```
+
+One more block registers the compiled code. Put it in `R/gibbslm-package.R`:
+
+```r
+#' @keywords internal
+#' @useDynLib gibbslm, .registration = TRUE
+#' @importFrom Rcpp evalCpp
+"_PACKAGE"
+```
+
+## The development loop
+
+```r
+devtools::load_all()     # compile and load          (Ctrl/Cmd + Shift + L)
+devtools::document()     # help pages and NAMESPACE   (Ctrl/Cmd + Shift + D)
+devtools::test()         # run the tests              (Ctrl/Cmd + Shift + T)
+devtools::check()        # the full R CMD check       (Ctrl/Cmd + Shift + E)
+```
+
+`load_all()` and `document()` run `Rcpp::compileAttributes()` for you. If you change an export tag and work without devtools, run it yourself, or R will report that a function cannot be found.
+
+## Tests
+
+```{r}
+#| echo: false
+#| results: asis
+cat(
+  "```r\n",
+  paste(readLines("gibbslm/tests/testthat/test-gibbs_lm.R"), collapse = "\n"),
+  "\n```\n",
+  sep = ""
+)
+```
+
+The first test sets its tolerance from the Monte Carlo standard error. A fixed tolerance such as 0.01 would either fail at random or catch nothing.
+
+## Use it
+
+```{r}
+library(gibbslm)
+set.seed(1)
+gibbs_lm(mpg ~ wt + hp, mtcars, prior_sd = 100)
+```
+
+## Continuous integration
+
+Let GitHub run `R CMD check` on Windows, macOS and Linux at every push. This matters more for compiled code, because each platform uses a different compiler.
+
+```r
+usethis::use_github_action("check-standard")
+```
+
+## Preparing for CRAN
+
+1. `devtools::check(remote = TRUE, manual = TRUE)` gives no errors, warnings or notes.
+2. `devtools::check_win_devel()` passes on Windows with the development version of R.
+3. The tests run clean under the address and undefined-behaviour sanitizers ([Chapter 9](09-debug-test.qmd)).
+4. Examples run in under five seconds each and use at most two cores.
+5. No `std::cout`, `printf`, `exit`, `abort` or `rand()` in the compiled code.
+6. Long loops call `checkUserInterrupt()`.
+7. `NEWS.md` describes the changes, and the version number has gone up.
+8. `devtools::release()` asks the remaining questions and submits.
+
+| Common CRAN complaint | Cause |
+|---|---|
+| "Found 'abort', possibly from 'abort' (C)" | A library you bundle writes to the console or exits; replace those calls |
+| "installed size is more than 5Mb" | Debug symbols or templates; remove bundled data first |
+| "Non-portable flags" | `-O3`, `-march=native` or `-Wall` in `Makevars` |
+| Additional issues: UBSAN, valgrind | Real memory bugs. Fix them |
+
+@rpackages2023 is the best guide to everything here that is not specific to C++.
+
+::: {.callout-tip}
+## Project
+Turn one of your own samplers, or the [HMM Gibbs sampler](../hmm/07-gibbs.qmd), into a package. Give it one exported function, `print` and `summary` methods, four tests and a vignette.
+:::
+
+## References
+
+::: {#refs}
+:::

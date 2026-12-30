@@ -1,0 +1,219 @@
+---
+title: "Your first C++ function"
+subtitle: "Install a compiler, write three functions, and understand what happens when you press Source."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Install the tools
+
+C++ must be translated to machine code before it runs. The program that does this is a **compiler**, and R does not include one on Windows or macOS.
+
+| System | What to install |
+|---|---|
+| Windows | [Rtools](https://cran.r-project.org/bin/windows/Rtools/), in the version that matches your R |
+| macOS | Run `xcode-select --install` in the Terminal |
+| Ubuntu, Debian | `sudo apt install r-base-dev` |
+
+Then install Rcpp and test the whole chain.
+
+```r
+install.packages("Rcpp")
+Rcpp::evalCpp("2 + 2")     # should print 4
+```
+
+If that prints 4, everything works. If it reports that no compiler was found, fix that before going on.
+
+## Three ways to write C++
+
+### 1. One expression: `evalCpp`
+
+```{r}
+library(Rcpp)
+evalCpp("std::pow(2.0, 10)")
+```
+
+### 2. One function: `cppFunction`
+
+```{r}
+cppFunction("double add(double x, double y) {
+  return x + y;
+}")
+add(2, 3)
+```
+
+### 3. A file: `sourceCpp`
+
+This is how you should work. Create `mean.cpp` (in RStudio: **File, New File, C++ File**).
+
+```{.cpp filename="mean.cpp"}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double mean_cpp(NumericVector x) {
+  int n = x.size();
+  double total = 0;
+  for (int i = 0; i < n; ++i) {
+    total += x[i];
+  }
+  return total / n;
+}
+```
+
+Then, in R:
+
+```r
+Rcpp::sourceCpp("mean.cpp")
+mean_cpp(c(1, 2, 3, 6))
+```
+
+```{Rcpp}
+//| echo: false
+#include <Rcpp.h>
+using namespace Rcpp;
+// [[Rcpp::export]]
+double mean_cpp(NumericVector x) {
+  int n = x.size();
+  double total = 0;
+  for (int i = 0; i < n; ++i) total += x[i];
+  return total / n;
+}
+```
+
+```{r}
+#| echo: false
+mean_cpp(c(1, 2, 3, 6))
+```
+
+## Line by line
+
+| Line | Meaning |
+|---|---|
+| `#include <Rcpp.h>` | Load Rcpp's tools, like `library(Rcpp)` |
+| `using namespace Rcpp;` | Write `NumericVector` rather than `Rcpp::NumericVector` |
+| `// [[Rcpp::export]]` | Make the next function visible in R. It must be directly above the function |
+| `double mean_cpp(NumericVector x)` | Returns a `double`, takes a numeric vector |
+| `int n = x.size();` | Declare an integer. Every variable needs a type |
+| `double total = 0;` | Declare and initialise |
+| `for (int i = 0; i < n; ++i)` | Start at 0, continue while `i < n`, add 1 each time |
+| `total += x[i];` | Shorthand for `total = total + x[i];` |
+| `return total / n;` | `return` is required, and so is each semicolon |
+
+## What happens when you source a file
+
+{{< include ../assets/diagrams/_rcpp-pipeline.qmd >}}
+
+1. **Attributes.** Rcpp reads the file, finds `[[Rcpp::export]]`, and writes *glue code* that converts R objects to C++ and back.
+2. **Compile.** The compiler turns your code and the glue into a shared library.
+3. **Load.** R loads the library and creates an ordinary R function that calls it.
+
+You can watch it with `sourceCpp("mean.cpp", verbose = TRUE)`. The result is cached, so running it again without changes is instant.
+
+## The five differences that bite
+
+```{=html}
+<table><thead><tr><th>Topic</th><th>R</th><th>C++</th></tr></thead><tbody>
+<tr><td>First element</td><td><code>x[1]</code></td><td><code>x[0]</code></td></tr>
+<tr><td>Last element</td><td><code>x[length(x)]</code></td><td><code>x[n - 1]</code></td></tr>
+<tr><td>Types</td><td>Worked out at run time</td><td>Declared, and fixed</td></tr>
+<tr><td>Integer division</td><td><code>5 / 2</code> is 2.5</td><td><code>5 / 2</code> is <strong>2</strong>; write <code>5.0 / 2</code></td></tr>
+<tr><td>Powers</td><td><code>x^2</code></td><td><code>x * x</code> or <code>std::pow(x, 2)</code>; <code>^</code> means something else</td></tr>
+</tbody></table>
+```
+
+::: {.callout-warning}
+## Reading past the end
+In R, `x[10]` on a vector of length 4 gives `NA`. In C++, `x[10]` reads whatever happens to be in memory, or crashes R. Nothing checks for you. While learning, use `x.at(i)` or `x(i)`, which checks the bounds and stops with an error.
+:::
+
+```{r}
+#| error: true
+cppFunction("double safe(NumericVector x, int i) { return x.at(i); }")
+safe(c(1, 2, 3), 10)
+```
+
+## Your first Bayesian function
+
+Compute a log posterior: normal data with known $\sigma=1$ and a $\N(0,10^2)$ prior on the mean,
+
+$$
+\log p(\mu\mid\bx)=-\tfrac12\sum_{i=1}^n(x_i-\mu)^2-\frac{\mu^2}{2\cdot10^2}+\text{const}.
+$$
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double log_post(double mu, NumericVector x) {
+  double lp = -mu * mu / (2.0 * 100.0);  // prior
+  for (int i = 0; i < x.size(); ++i) {
+    double r = x[i] - mu;
+    lp -= 0.5 * r * r;  // likelihood
+  }
+  return lp;
+}
+```
+
+```{r}
+#| label: fig-logpost
+#| fig-cap: "The posterior evaluated on a grid by the C++ function. The dashed line is the exact answer from conjugacy."
+#| fig-height: 3.4
+set.seed(1)
+y <- rnorm(20, 2)
+grid <- seq(1, 3.2, length.out = 200)
+lp <- sapply(grid, log_post, x = y)
+dens <- exp(lp - max(lp))
+dens <- dens / sum(dens * diff(grid)[1])
+v <- 1 / (20 + 1 / 100)
+ggplot(data.frame(grid, dens), aes(grid, dens)) +
+  geom_line(colour = state_col[["1"]], linewidth = 1.6) +
+  stat_function(
+    fun = dnorm,
+    args = list(sum(y) * v, sqrt(v)),
+    linetype = 2,
+    colour = state_col[["2"]],
+    linewidth = 1
+  ) +
+  labs(x = expression(mu), y = "Posterior density")
+```
+
+::: {.callout-tip}
+## Exercises
+1. Write `sum_sq(NumericVector x)` that returns $\sum x_i^2$. Check it against `sum(x^2)`.
+2. Write `var_cpp(NumericVector x)`. Call `mean_cpp` inside it.
+3. What does `mean_cpp(numeric(0))` return, and why?
+
+<details><summary>Solutions</summary>
+
+```cpp
+// [[Rcpp::export]]
+double sum_sq(NumericVector x) {
+  double s = 0;
+  for (int i = 0; i < x.size(); ++i) s += x[i] * x[i];
+  return s;
+}
+
+// [[Rcpp::export]]
+double var_cpp(NumericVector x) {
+  double m = mean_cpp(x), s = 0;
+  for (int i = 0; i < x.size(); ++i) s += (x[i] - m) * (x[i] - m);
+  return s / (x.size() - 1);
+}
+```
+
+3. `NaN`, because it computes `0.0 / 0`. R's own `mean(numeric(0))` also gives `NaN`.
+
+</details>
+:::
+
+## Further reading
+
+@rcppintro2018 covers the same ground in twenty friendly pages. @rcpp2011 is the original paper.
+
+::: {#refs}
+:::

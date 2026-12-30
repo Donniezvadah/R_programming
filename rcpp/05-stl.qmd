@@ -1,0 +1,253 @@
+---
+title: "The standard library"
+subtitle: "Containers R does not have, algorithms you should not rewrite, and small functions you can pass around."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+C++ ships with the **Standard Template Library** (STL): well-tested containers and algorithms. Knowing six of each covers almost everything.
+
+## Containers
+
+| Container | What it is | Strength | R comparison |
+|---|---|---|---|
+| `std::vector<T>` | Growable array | Fast access; amortised growth | A vector you may append to |
+| `std::array<T, N>` | Fixed-size array | No heap allocation | none |
+| `std::unordered_map<K, V>` | Hash table | Instant lookup by key | An environment |
+| `std::map<K, V>` | Sorted map | Keys in order | A sorted named list |
+| `std::set<T>` | Sorted unique values | Membership tests | `sort(unique(x))` |
+| `std::priority_queue<T>` | Heap | Always gives the largest | none |
+| `std::pair`, `std::tuple` | A few values together | Returning several things | A short list |
+
+### `std::vector`: the workhorse
+
+```{Rcpp}
+#include <Rcpp.h>
+
+// Keep the draws that pass a condition: we do not know how many in advance
+// [[Rcpp::export]]
+std::vector<double> truncated_normal(int n, double lower) {
+  std::vector<double> out;
+  out.reserve(n);  // optional: avoids regrowing
+  while (static_cast<int>(out.size()) < n) {
+    const double z = R::norm_rand();
+    if (z > lower) out.push_back(z);  // cheap, unlike NumericVector
+  }
+  return out;  // converted to an R vector for you
+}
+```
+
+```{r}
+set.seed(1)
+summary(truncated_normal(1000, 1))
+```
+
+Rcpp converts `std::vector`, `std::string`, `std::map` and friends automatically, in both directions. Conversion **copies**, so read large inputs as `NumericVector`.
+
+### Hash maps: counting anything
+
+```{Rcpp}
+#include <Rcpp.h>
+#include <unordered_map>
+
+// How often does each state sequence of length k occur?
+// [[Rcpp::export]]
+std::unordered_map<std::string, int> count_patterns(Rcpp::IntegerVector z, int k) {
+  std::unordered_map<std::string, int> counts;
+  for (int i = 0; i + k <= z.size(); ++i) {
+    std::string key;
+    for (int j = 0; j < k; ++j) key += std::to_string(z[i + j]);
+    ++counts[key];  // creates the key at zero if new
+  }
+  return counts;
+}
+```
+
+```{r}
+set.seed(3)
+z <- rep(rep(1:2, 20), rgeom(40, .2) + 1)
+sort(count_patterns(z, 3), decreasing = TRUE)
+```
+
+## Iterators and ranges
+
+Algorithms do not take containers. They take a **range**, given by two iterators.
+
+{{< include ../assets/diagrams/_range.qmd >}}
+
+The range is *half-open*: `begin()` points at the first element, and `end()` one past the last. So the length is `end - begin`, and an empty range has `begin == end`. Rcpp vectors have iterators too, so the algorithms work on them directly.
+
+## Algorithms
+
+```cpp
+#include <algorithm>
+#include <numeric>
+
+std::sort(v.begin(), v.end());
+double total = std::accumulate(v.begin(), v.end(), 0.0);  // 0.0, not 0
+auto it = std::max_element(v.begin(), v.end());           // *it is the value
+int n = std::count_if(v.begin(), v.end(), [](double x) { return x > 0; });
+std::partial_sum(v.begin(), v.end(), out.begin());       // cumsum
+std::nth_element(v.begin(), v.begin() + k, v.end());     // k-th smallest, no full sort
+auto pos = std::lower_bound(cdf.begin(), cdf.end(), u);  // binary search
+```
+
+::: {.callout-warning}
+## `accumulate(…, 0)` truncates
+The type of the starting value sets the type of the sum. With `0`, every partial sum is cut to an integer. Write `0.0`.
+:::
+
+### Highest posterior density intervals
+
+The shortest interval holding 95% of the draws needs a sort and one sweep. This is a small, real use of the STL.
+
+```{Rcpp}
+#include <Rcpp.h>
+#include <algorithm>
+
+// [[Rcpp::export]]
+Rcpp::NumericVector hpd(std::vector<double> x,
+                        double prob = 0.95) {  // by value: we sort our copy
+  std::sort(x.begin(), x.end());
+  const std::size_t n = x.size(), k = static_cast<std::size_t>(std::ceil(prob * n));
+  std::size_t best = 0;
+  for (std::size_t i = 0; i + k - 1 < n; ++i)
+    if (x[i + k - 1] - x[i] < x[best + k - 1] - x[best]) best = i;
+  return Rcpp::NumericVector::create(Rcpp::_["lower"] = x[best],
+                                     Rcpp::_["upper"] = x[best + k - 1]);
+}
+```
+
+```{r}
+#| label: fig-hpd
+#| fig-cap: "For a skewed posterior, the highest density interval (red) is shorter than the equal-tailed interval (blue) and never excludes a value more plausible than one it includes."
+#| fig-height: 3.6
+#| code-fold: true
+set.seed(1)
+g <- rgamma(1e5, 2, 1)
+h <- hpd(g)
+q <- quantile(g, c(.025, .975))
+ggplot(data.frame(g), aes(g)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 90, fill = "#cfdaea") +
+  annotate(
+    "segment",
+    x = h[1],
+    xend = h[2],
+    y = -.02,
+    linewidth = 3.5,
+    colour = state_col[["2"]]
+  ) +
+  annotate(
+    "segment",
+    x = q[1],
+    xend = q[2],
+    y = -.06,
+    linewidth = 3.5,
+    colour = state_col[["1"]]
+  ) +
+  annotate(
+    "text",
+    x = 6.4,
+    y = c(-.02, -.06),
+    label = c(
+      sprintf("HPD, width %.2f", diff(h)),
+      sprintf("Equal-tailed, width %.2f", diff(q))
+    ),
+    hjust = 0,
+    family = "Course",
+    size = 4.6,
+    colour = ink
+  ) +
+  coord_cartesian(xlim = c(0, 10)) +
+  labs(x = "Parameter", y = "Density")
+```
+
+## Lambdas
+
+A lambda is a function without a name, written where it is needed.
+
+```cpp
+auto square = [](double x) { return x * x; };
+```
+
+The brackets are the **capture list**: which outside variables it can see.
+
+| Capture | Meaning |
+|---|---|
+| `[]` | Nothing |
+| `[=]` | Copies of everything it uses |
+| `[&]` | References to everything it uses |
+| `[&data, s]` | `data` by reference, `s` by copy |
+
+Lambdas let you write a sampler once and hand it any target.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// F is any callable that maps double to double
+template <typename F>
+NumericVector rw_metropolis(F log_target, double x, int n, double s) {
+  NumericVector out(n);
+  double lp = log_target(x);
+  for (int i = 0; i < n; ++i) {
+    const double y = x + s * R::norm_rand(), lq = log_target(y);
+    if (std::log(R::unif_rand()) < lq - lp) {
+      x = y;
+      lp = lq;
+    }
+    out[i] = x;
+  }
+  return out;
+}
+
+// Poisson counts, normal prior on log(rate)
+// [[Rcpp::export]]
+NumericVector sample_log_rate(NumericVector y, int n, double s) {
+  const double total = sum(y), m = y.size();
+  auto log_post = [=](double eta) {
+    return total * eta - m * std::exp(eta) - eta * eta / 50.0;
+  };
+  return rw_metropolis(log_post, std::log(mean(y) + 0.1), n, s);
+}
+```
+
+```{r}
+set.seed(4)
+y <- rpois(30, 7)
+d <- exp(sample_log_rate(y, 50000, 0.15))
+c(posterior_mean = mean(d), sample_mean = mean(y))
+```
+
+The compiler generates a version of `rw_metropolis` for this exact lambda and usually inlines it. You get the flexibility of passing a function in R with none of the cost. [Chapter 7](07-classes-templates.qmd) explains `template`.
+
+::: {.callout-tip}
+## Exercises
+1. Write `quantile_cpp(std::vector<double> x, double p)` with `std::nth_element`. Which definition of a quantile did you choose?
+2. Use `std::unordered_map<int, int>` to tabulate integers. Compare its speed with `table()`.
+3. Write `order_cpp(NumericVector x)` by sorting indices with a lambda that compares `x[i]` and `x[j]`.
+
+<details><summary>Solution to 3</summary>
+
+```cpp
+// [[Rcpp::export]]
+IntegerVector order_cpp(NumericVector x) {
+  IntegerVector idx = seq_len(x.size());
+  std::stable_sort(idx.begin(), idx.end(),
+                   [&](int i, int j) { return x[i - 1] < x[j - 1]; });
+  return idx;
+}
+```
+
+</details>
+:::
+
+## Further reading
+
+@advr2019 has a section on using the standard library from Rcpp. For the full list of algorithms see [cppreference.com](https://en.cppreference.com/w/cpp/algorithm).
+
+::: {#refs}
+:::

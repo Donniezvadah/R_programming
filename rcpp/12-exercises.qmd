@@ -1,0 +1,254 @@
+---
+title: "Exercises and cheat sheet"
+subtitle: "Ten problems from easy to hard, with solutions or hints, and one page to keep beside you."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Exercises
+
+Write each one yourself before opening the solution. Test it against R.
+
+### Beginner
+
+**1. Clamp.** Write `clamp(x, lo, hi)` that limits every element of a vector to an interval. Do not modify the input.
+
+<details><summary>Solution</summary>
+
+```cpp
+// [[Rcpp::export]]
+NumericVector clamp_cpp(const NumericVector& x, double lo, double hi) {
+  NumericVector out(x.size());
+  for (int i = 0; i < x.size(); ++i) out[i] = std::min(std::max(x[i], lo), hi);
+  return out;  // or the sugar version: return pmin(pmax(x, lo), hi);
+}
+```
+
+</details>
+
+**2. Count runs.** Return the length of the longest run of equal values in an integer vector. (Used to check HMM state sequences.)
+
+<details><summary>Solution</summary>
+
+```cpp
+// [[Rcpp::export]]
+int longest_run(const IntegerVector& z) {
+  if (z.size() == 0) return 0;
+  int best = 1, now = 1;
+  for (int i = 1; i < z.size(); ++i) {
+    now = z[i] == z[i - 1] ? now + 1 : 1;
+    best = std::max(best, now);
+  }
+  return best;
+}
+```
+
+</details>
+
+**3. Beta-binomial.** Return the posterior mean and variance for `heads` in `tosses` with a Beta(a, b) prior, as a named vector.
+
+<details><summary>Solution</summary>
+
+```cpp
+// [[Rcpp::export]]
+NumericVector beta_binomial(int heads, int tosses, double a, double b) {
+  const double an = a + heads, bn = b + tosses - heads, s = an + bn;
+  return NumericVector::create(_["mean"] = an / s,
+                               _["var"] = an * bn / (s * s * (s + 1)));
+}
+```
+
+</details>
+
+### Intermediate
+
+**4. AR(1).** Simulate $x_t=\phi x_{t-1}+\varepsilon_t$ with $\varepsilon_t\sim\N(0,\sigma^2)$, starting from the stationary distribution.
+
+<details><summary>Solution</summary>
+
+```cpp
+// [[Rcpp::export]]
+NumericVector ar1(int n, double phi, double sigma) {
+  if (std::abs(phi) >= 1) stop("phi must lie strictly between -1 and 1");
+  NumericVector x(n);
+  x[0] = R::rnorm(0, sigma / std::sqrt(1 - phi * phi));
+  for (int t = 1; t < n; ++t) x[t] = phi * x[t - 1] + R::rnorm(0, sigma);
+  return x;
+}
+```
+
+</details>
+
+**5. Effective sample size.** Compute $n/(1+2\sum_k\rho_k)$, stopping the sum when $\rho_{2k}+\rho_{2k+1}$ first becomes negative (Geyer's rule).
+
+<details><summary>Solution</summary>
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double ess_cpp(const NumericVector& x) {
+  const int n = x.size();
+  const double m = mean(x);
+  auto gamma = [&](int k) {
+    double s = 0;
+    for (int i = 0; i + k < n; ++i) s += (x[i] - m) * (x[i + k] - m);
+    return s / n;
+  };
+  const double g0 = gamma(0);
+  double tau = -1.0;
+  for (int k = 0; 2 * k + 1 < n; ++k) {
+    const double pair = (gamma(2 * k) + gamma(2 * k + 1)) / g0;
+    if (pair <= 0) break;
+    tau += 2.0 * pair;
+  }
+  return n / tau;
+}
+```
+
+```{r}
+set.seed(1)
+x <- as.numeric(arima.sim(list(ar = 0.8), 20000))
+c(
+  ours = ess_cpp(x),
+  posterior = posterior::ess_mean(x),
+  theory = 20000 * (1 - .8) / (1 + .8)
+)
+```
+
+</details>
+
+**6. Metropolis for logistic regression.** With RcppArmadillo, normal priors and a random-walk proposal. Compare with `glm`.
+
+<details><summary>Hint</summary>
+
+Use the `LogisticRegression` struct from [Chapter 7](07-classes-templates.qmd) with the generic `metropolis` template.
+
+</details>
+
+### Expert
+
+**7. A normal mixture.** Write a Gibbs sampler for a $K$-component normal mixture. Check for label switching.
+
+<details><summary>Solution</summary>
+
+It is derived and coded in [Mixture models](../bayes/09-mixtures.qmd).
+
+</details>
+
+**8. Kalman filter.** Write the log-likelihood of the local level model $y_t=\mu_t+\varepsilon_t$, $\mu_{t+1}=\mu_t+\eta_t$. Check it against `StructTS(y, "level")`.
+
+<details><summary>Solution</summary>
+
+```{Rcpp}
+#include <Rcpp.h>
+
+// [[Rcpp::export]]
+double local_level_loglik(const Rcpp::NumericVector& y, double s2_eps, double s2_eta) {
+  double a = y[0], P = s2_eps + s2_eta,
+         ll = 0;  // initialise from the first observation
+  for (int t = 1; t < y.size(); ++t) {
+    const double F = P + s2_eps, v = y[t] - a,
+                 K = P / F;  // forecast variance, error, gain
+    ll -= 0.5 * (std::log(2 * M_PI * F) + v * v / F);
+    a += K * v;
+    P = P * (1 - K) + s2_eta;
+  }
+  return ll;
+}
+```
+
+```{r}
+y <- as.numeric(Nile)
+o <- optim(log(c(1e4, 1e3)), \(p) -local_level_loglik(y, exp(p[1]), exp(p[2])))
+rbind(ours = exp(o$par), StructTS = rev(StructTS(y, "level")$coef)) |> round()
+```
+
+</details>
+
+### Developer
+
+**9. Parallel tempering.** Run chains at temperatures $1=T_1<T_2<\dots$, targeting $\pi(\theta)^{1/T_k}$, and propose swaps between neighbours. Test it on the two-mode target in [Chapter 7](07-classes-templates.qmd).
+
+<details><summary>Hint</summary>
+
+Swap states $i$ and $j$ with probability $\min\{1,\exp[(1/T_i-1/T_j)(\log\pi(\theta_j)-\log\pi(\theta_i))]\}$. Choose temperatures so that about 20 to 40% of swaps succeed.
+
+</details>
+
+**10. A package for HMMs.** Generalise the [HMM samplers](../hmm/07-gibbs.qmd) with a template parameter for the emission family (Poisson, normal, negative binomial). Ship it with tests that include simulation-based calibration.
+
+## Cheat sheet
+
+::: {.panel-tabset}
+### Setup
+
+```cpp
+// [[Rcpp::plugins(cpp17)]]               optional: language standard
+// [[Rcpp::depends(RcppArmadillo)]]       optional: linear algebra
+#include <Rcpp.h>  // or <RcppArmadillo.h>, never both
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+double f(NumericVector x) { return sum(x); }
+
+/*** R
+f(1:3)      # R code here runs after sourceCpp()
+*/
+```
+
+### Types
+
+| R | Rcpp | Standard C++ | Armadillo |
+|---|---|---|---|
+| numeric vector | `NumericVector` | `std::vector<double>` | `arma::vec` |
+| integer vector | `IntegerVector` | `std::vector<int>` | `arma::ivec` |
+| matrix | `NumericMatrix` | none | `arma::mat` |
+| 3-d array | none | none | `arma::cube` |
+| character | `CharacterVector` | `std::vector<std::string>` | none |
+| list | `List` | none | none |
+
+### Translate
+
+| R | C++ |
+|---|---|
+| `x[1]` | `x[0]` |
+| `x^2` | `x * x`, `pow(x, 2)` |
+| `length(x)`, `nrow(M)` | `x.size()`, `M.nrow()` |
+| `numeric(n)` | `NumericVector(n)` |
+| `for (i in seq_len(n))` | `for (int i = 0; i < n; ++i)` |
+| `next`, `break` | `continue`, `break` |
+| `stop()`, `warning()` | `Rcpp::stop()`, `Rcpp::warning()` |
+| `cat()` | `Rcpp::Rcout <<` |
+| `list(a = 1)` | `List::create(_["a"] = 1)` |
+| `rgamma(1, a, rate = b)` | `R::rgamma(a, 1.0 / b)` |
+| `sample(3, 1, prob = p)` | `sample(3, 1, false, p)[0]` |
+
+### Mistakes
+
+| Symptom | Cause |
+|---|---|
+| Result is 0 | Integer division: `1 / n` |
+| Last element is garbage | Loop runs to `i <= n` |
+| Input changed in R | Missing `clone()` |
+| Function not found | Missing `// [[Rcpp::export]]`, or not directly above the function |
+| Random crash | Index out of bounds, or R touched from a thread |
+| Cannot interrupt | Missing `checkUserInterrupt()` |
+| Slow despite C++ | Calling an R function in the loop, or growing a vector |
+| Wrong gamma draws | Rate passed as scale |
+:::
+
+## Further reading
+
+- @rcppintro2018, a 20-page introduction
+- @rcppbook2013, the book
+- @advr2019, the chapter "Rewriting R code in C++"
+- [The Rcpp Gallery](https://gallery.rcpp.org), hundreds of short examples
+- [Armadillo's documentation](https://arma.sourceforge.net/docs.html), complete and well written
+
+::: {#refs}
+:::

@@ -1,0 +1,257 @@
+---
+title: "C++ for R users"
+subtitle: "The part of the language you need, taught by comparison with the one you know."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+C++ is enormous, but numerical work uses a small corner of it. This chapter covers that corner.
+
+## Types
+
+Every variable has a type that never changes.
+
+| C++ type | Holds | R equivalent | Beware |
+|---|---|---|---|
+| `double` | Real numbers | `numeric` | About 16 significant digits |
+| `int` | Whole numbers to ±2.1 billion | `integer` | Overflows silently |
+| `bool` | `true`, `false` | `logical` | No missing value |
+| `std::string` | Text | one element of `character` | Double quotes only |
+| `char` | One character | none | Single quotes: `'a'` |
+| `R_xlen_t` | Vector lengths | `length(x)` | Use it for very long vectors |
+
+```cpp
+double sigma = 1.5;
+int n = 100;
+bool converged = false;
+const double pi2 = 6.283185307;  // const: may not be changed
+auto rate = 0.5 * sigma;         // auto: the compiler works out "double"
+```
+
+Mark everything that should not change as `const`. The compiler then catches a whole class of mistakes for you.
+
+### Integer division, once more
+
+```{r}
+evalCpp("1 / 3") # two integers: the fraction is thrown away
+evalCpp("1.0 / 3")
+```
+
+This is the most common bug in translated formulas. `1 / 2 * x` is always zero in C++.
+
+## Operators
+
+| Task | R | C++ |
+|---|---|---|
+| And, or, not | `&&`, <code>&#124;&#124;</code>, `!` | `&&`, <code>&#124;&#124;</code>, `!` |
+| Equality | `==` | `==` (a single `=` assigns, even inside `if`) |
+| Remainder | `%%` | `%` |
+| Integer division | `%/%` | `/` between two `int`s |
+| Add in place | `x <- x + 1` | `x += 1` or `++x` |
+| Choose a value | `if (a) b else c` | `a ? b : c` |
+
+## Control flow
+
+::: {.panel-tabset}
+### R
+```r
+sign_r <- function(x) {
+  if (x > 0) {
+    1
+  } else if (x == 0) {
+    0
+  } else {
+    -1
+  }
+}
+```
+
+### C++
+```cpp
+// [[Rcpp::export]]
+int sign_cpp(double x) {
+  if (x > 0) {
+    return 1;
+  } else if (x == 0) {
+    return 0;
+  } else {
+    return -1;
+  }
+}
+```
+:::
+
+C++ has three loops.
+
+```cpp
+for (int i = 0; i < n; ++i) { ... }        // when you know how many
+while (error > tol) { ... }                 // when you do not
+for (double v : x) { total += v; }          // over every element: the range-for
+```
+
+`break` leaves a loop. `continue` (R's `next`) jumps to the next round.
+
+## Functions
+
+```cpp
+double square(double x) { return x * x; }                   // returns a double
+void announce(int k) { Rcpp::Rcout << k << "\n"; }          // returns nothing
+double scale(double x, double by = 2.0) { return x * by; }  // default argument
+```
+
+A function must be declared above the place where it is used. Two functions may share a name if their argument types differ, which is called **overloading**.
+
+Print with `Rcpp::Rcout`, never `std::cout`. The first goes to the R console; the second may vanish, and CRAN forbids it.
+
+## Values, references and pointers
+
+This idea has no counterpart in R, and it is the most important one in the chapter.
+
+```cpp
+void by_value(double x) { x = 0; }               // changes a private copy
+void by_reference(double& x) { x = 0; }          // changes the caller's variable
+double read_only(const std::vector<double>& x);  // no copy, and no changes allowed
+```
+
+```{Rcpp}
+#include <Rcpp.h>
+void by_value(double x) { x = 0; }
+void by_reference(double& x) { x = 0; }
+
+// [[Rcpp::export]]
+Rcpp::NumericVector demo() {
+  double a = 5, b = 5;
+  by_value(a);
+  by_reference(b);
+  return Rcpp::NumericVector::create(Rcpp::_["a"] = a, Rcpp::_["b"] = b);
+}
+```
+
+```{r}
+demo()
+```
+
+| Write | When |
+|---|---|
+| `double x` | Small things: numbers, booleans |
+| `const std::vector<double>& x` | Large things you only read. **The default choice** |
+| `std::vector<double>& x` | Large things the function should modify |
+| `double* x` | Rarely. A pointer holds an address and may be null |
+
+A reference is an alias: another name for the same variable. A pointer is a variable that stores an address, written `&x` to take and `*p` to follow. Modern C++ prefers references.
+
+## Stack and heap
+
+{{< include ../assets/diagrams/_stack-heap.qmd >}}
+
+Local variables live on the **stack** and disappear at the closing brace. Large or growing data live on the **heap**, managed by an object on the stack. When a `std::vector` goes out of scope, it frees its heap memory automatically.
+
+This pattern has an awkward name, **RAII** (resource acquisition is initialisation), and one simple rule: *let objects own memory*. You should never need to write `new` or `delete`.
+
+## Structs: bundle related values
+
+A `struct` is like a named list with fixed names and types.
+
+```{Rcpp}
+#include <Rcpp.h>
+
+struct Normal {
+  double mean = 0.0;
+  double sd = 1.0;
+  double log_density(double x) const {  // a member function
+    const double z = (x - mean) / sd;
+    return -0.5 * z * z - std::log(sd) - 0.918938533204673;
+  }
+};
+
+// Combine a normal prior with one normal observation
+Normal update(const Normal& prior, double y, double sigma) {
+  const double p0 = 1.0 / (prior.sd * prior.sd), p1 = 1.0 / (sigma * sigma);
+  Normal post;
+  post.mean = (p0 * prior.mean + p1 * y) / (p0 + p1);
+  post.sd = std::sqrt(1.0 / (p0 + p1));
+  return post;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector sequential_update(Rcpp::NumericVector y, double sigma) {
+  Normal belief{0.0, 10.0};
+  for (double yi : y) belief = update(belief, yi, sigma);
+  return Rcpp::NumericVector::create(Rcpp::_["mean"] = belief.mean,
+                                     Rcpp::_["sd"] = belief.sd);
+}
+```
+
+```{r}
+sequential_update(c(2.1, 1.7, 2.6, 2.2), sigma = 1)
+```
+
+This is Bayesian updating at its plainest: the posterior after each observation becomes the prior for the next.
+
+## Numerical habits
+
+**Work with logs.** The product of 1,000 densities underflows to zero. The sum of 1,000 log densities is fine.
+
+**Add on the log scale safely.** To compute $\log(e^a+e^b)$ without overflow, pull out the larger term:
+
+$$
+\log(e^a+e^b)=\max(a,b)+\log\bigl(1+e^{-|a-b|}\bigr).
+$$
+
+```{Rcpp}
+#include <Rcpp.h>
+
+// [[Rcpp::export]]
+double log_sum_exp(const Rcpp::NumericVector& x) {
+  const double m = Rcpp::max(x);
+  if (!std::isfinite(m)) return m;
+  double s = 0.0;
+  for (double v : x) s += std::exp(v - m);
+  return m + std::log(s);
+}
+```
+
+```{r}
+x <- c(-1000, -1001, -1002)
+c(naive = log(sum(exp(x))), stable = log_sum_exp(x))
+```
+
+You will use this function in every mixture model and every HMM you write.
+
+**Never test doubles with `==`.** Compare `std::abs(a - b) < 1e-10`.
+
+::: {.callout-tip}
+## Exercises
+1. What does `7 / 2 * 2.0` give in C++? And `2.0 * 7 / 2`?
+2. Write `void standardise(std::vector<double>& x)` that modifies its argument in place.
+3. Write `double log1pexp(double x)` that computes $\log(1+e^x)$ and survives $x=1000$.
+
+<details><summary>Solutions</summary>
+
+1. `6.0` (integer division first gives 3) and `7.0`.
+
+```cpp
+void standardise(std::vector<double>& x) {
+  double m = 0, s = 0;
+  for (double v : x) m += v / x.size();
+  for (double v : x) s += (v - m) * (v - m);
+  s = std::sqrt(s / (x.size() - 1));
+  for (double& v : x) v = (v - m) / s;  // note the &: change the element itself
+}
+double log1pexp(double x) {
+  return x > 0 ? x + std::log1p(std::exp(-x)) : std::log1p(std::exp(x));
+}
+```
+
+</details>
+:::
+
+## Further reading
+
+@advr2019 introduces C++ from an R user's point of view. The [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines) explain the reasons behind modern style, and [cppreference.com](https://en.cppreference.com) is the reference to keep open.
+
+::: {#refs}
+:::

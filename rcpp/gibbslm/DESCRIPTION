@@ -1,0 +1,14 @@
+Package: gibbslm
+Title: Bayesian Linear Regression by Gibbs Sampling
+Version: 0.1.0
+Authors@R: person("Donald", "Zvada", role = c("aut", "cre"), email = "not@now.ie")
+Description: A small teaching package that fits a Bayesian linear regression
+    with a Gibbs sampler written in C++. It accompanies the Rcpp section of
+    the R Programming Course.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Imports: Rcpp, stats
+LinkingTo: Rcpp, RcppArmadillo
+Suggests: testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.0

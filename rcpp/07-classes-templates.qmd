@@ -1,0 +1,370 @@
+---
+title: "Classes and templates"
+subtitle: "Write a sampler once and use it for every model, without paying for the flexibility."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Why design matters
+
+Copying a Metropolis loop for each new model works twice. By the tenth model you have ten slightly different loops and a bug in seven of them. Classes and templates let you separate **what** you sample (the model) from **how** you sample (the algorithm).
+
+## A class is data plus the functions that protect it
+
+```cpp
+class RunningMoments {
+ public:  // what users may call
+  void add(double x) {
+    ++n_;
+    const double d = x - mean_;
+    mean_ += d / n_;
+    ss_ += d * (x - mean_);
+  }
+  double mean() const { return mean_; }
+  double var() const { return n_ > 1 ? ss_ / (n_ - 1) : NA_REAL; }
+
+ private:  // hidden: users cannot corrupt it
+  long n_ = 0;
+  double mean_ = 0.0, ss_ = 0.0;
+};
+```
+
+This is Welford's algorithm. It tracks the mean and variance of a stream in constant memory, which is how adaptive samplers learn their step sizes. The `private` section guarantees that `n_`, `mean_` and `ss_` always agree with one another.
+
+| Term | Meaning |
+|---|---|
+| Constructor | A function with the class's name, run when an object is created |
+| Destructor | `~Name()`, run when the object dies; frees resources |
+| Member function | A function inside the class |
+| `const` after a member function | A promise not to modify the object |
+| `struct` | A class whose members are public by default |
+
+::: {.callout-tip}
+## The rule of zero
+If every member of your class manages itself (`std::vector`, `arma::mat`, `std::string`), write no destructor and no copy functions. The defaults are right. Classes that hold raw resources need more care, and you should rarely write one.
+:::
+
+## Templates: code with a blank for the type
+
+```cpp
+template <typename T>
+T clamp_to(T x, T lo, T hi) {
+  return x < lo ? lo : (x > hi ? hi : x);
+}
+```
+
+For each type you use, the compiler stamps out a specialised version. Nothing is decided at run time, so there is no cost.
+
+### A sampler for any model
+
+The sampler below asks one thing of `Model`: a member function `log_post(const arma::vec&)`.
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+using arma::mat;
+using arma::vec;
+
+// ---------- the algorithm: knows nothing about any model ----------
+template <typename Model>
+Rcpp::List metropolis(const Model& model, vec x, int n_iter, int warmup, double scale) {
+  const arma::uword d = x.n_elem;
+  mat draws(n_iter, d);
+  double lp = model.log_post(x), log_s = std::log(scale);
+  int accepted = 0;
+  for (int i = -warmup; i < n_iter; ++i) {
+    const vec y = x + std::exp(log_s) * arma::randn<vec>(d);
+    const double lq = model.log_post(y), a = std::exp(std::min(0.0, lq - lp));
+    if (R::unif_rand() < a) {
+      x = y;
+      lp = lq;
+      if (i >= 0) ++accepted;
+    }
+    if (i < 0)
+      log_s += std::pow(i + warmup + 1.0, -0.6) * (a - 0.3);
+    else
+      draws.row(i) = x.t();
+  }
+  return Rcpp::List::create(Rcpp::_["draws"] = draws,
+                            Rcpp::_["accept"] = double(accepted) / n_iter);
+}
+
+// ---------- two models: know nothing about sampling ----------
+struct PoissonRegression {
+  const mat& X;
+  const vec& y;
+  double tau;
+  double log_post(const vec& b) const {
+    const vec eta = X * b;
+    return arma::dot(y, eta) - arma::accu(arma::exp(eta)) -
+           0.5 * arma::dot(b, b) / (tau * tau);
+  }
+};
+struct RobustLocation {  // Student t likelihood, flat prior
+  const vec& y;
+  double df;
+  double log_post(const vec& m) const {
+    return -0.5 * (df + 1) * arma::accu(arma::log1p(arma::square(y - m[0]) / df));
+  }
+};
+
+// [[Rcpp::export]]
+Rcpp::List fit_poisson(const arma::mat& X, const arma::vec& y, int n) {
+  return metropolis(PoissonRegression{X, y, 5.0}, arma::zeros(X.n_cols), n, 2000, 0.05);
+}
+// [[Rcpp::export]]
+Rcpp::List fit_robust(const arma::vec& y, int n) {
+  return metropolis(RobustLocation{y, 3.0}, vec{arma::median(y)}, n, 1000, 0.5);
+}
+```
+
+```{r}
+set.seed(1)
+X <- cbind(1, rnorm(200))
+y <- rpois(200, exp(0.5 + 0.8 * X[, 2]))
+f <- fit_poisson(X, y, 30000)
+rbind(posterior = colMeans(f$draws), glm = coef(glm(y ~ X[, 2], family = poisson))) |>
+  round(3)
+
+z <- c(rnorm(30), 25, 30) # two wild outliers
+c(mean = mean(z), robust = mean(fit_robust(z, 20000)$draws)) |> round(2)
+```
+
+One algorithm, two models, and no duplicated code. Adding a third model means writing one `struct`.
+
+::: {.callout-warning}
+## References inside a struct
+`const mat& X` stores a reference, so the struct is only valid while the original matrix is alive. That is true here, because the struct lives only during the call. If you want to keep the object longer, store a copy.
+:::
+
+### Concepts: better error messages
+
+With C++20 you can state the requirement explicitly. Then a model without `log_post` gives one clear line in place of a page of template errors.
+
+```cpp
+// [[Rcpp::plugins(cpp20)]]
+template <typename M>
+concept LogDensity = requires(const M& m, const arma::vec& x) {
+  { m.log_post(x) } -> std::convertible_to<double>;
+};
+template <LogDensity Model> Rcpp::List metropolis(const Model& model, /* ... */);
+```
+
+## Inheritance: choosing the model at run time
+
+Templates decide at compile time. If the choice is made while running, for example by a string from R, use a base class with `virtual` functions.
+
+```{Rcpp}
+#include <Rcpp.h>
+#include <memory>
+
+class Prior {
+ public:
+  virtual ~Prior() = default;  // always, when there are virtual functions
+  virtual double log_density(double x) const = 0;  // "= 0": every child must define it
+};
+class NormalPrior : public Prior {
+  double sd_;
+
+ public:
+  explicit NormalPrior(double sd) : sd_(sd) {}
+  double log_density(double x) const override { return R::dnorm(x, 0, sd_, true); }
+};
+class HalfCauchyPrior : public Prior {
+  double s_;
+
+ public:
+  explicit HalfCauchyPrior(double s) : s_(s) {}
+  double log_density(double x) const override {
+    return x < 0 ? R_NegInf : std::log(2.0) + R::dcauchy(x, 0, s_, true);
+  }
+};
+
+std::unique_ptr<Prior> make_prior(const std::string& kind, double scale) {
+  if (kind == "normal") return std::make_unique<NormalPrior>(scale);
+  if (kind == "half_cauchy") return std::make_unique<HalfCauchyPrior>(scale);
+  Rcpp::stop("Unknown prior '%s'. Use 'normal' or 'half_cauchy'.", kind);
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector log_prior(Rcpp::NumericVector x, std::string kind, double scale) {
+  const auto prior = make_prior(kind, scale);
+  Rcpp::NumericVector out(x.size());
+  for (int i = 0; i < x.size(); ++i) out[i] = prior->log_density(x[i]);
+  return out;
+}
+```
+
+```{r}
+#| error: true
+log_prior(c(0.5, 2), "half_cauchy", 1)
+log_prior(1, "gamma", 1)
+```
+
+`std::unique_ptr` owns the object and deletes it automatically. `override` asks the compiler to check that you really are overriding something.
+
+| | Templates | Virtual functions |
+|---|---|---|
+| Decided at | Compile time | Run time |
+| Cost per call | None (inlined) | One indirect jump |
+| Good for | Hot loops, numeric types | User choices, plug-ins |
+
+## Move semantics in one minute
+
+Copying a million numbers is slow. Handing over their address is instant. When an object is about to disappear, C++ **moves** it.
+
+```cpp
+std::vector<double> make() {
+  std::vector<double> v(1000000);
+  return v;  // moved, or built directly in its final place
+}
+
+auto a = make();        // cheap
+auto b = a;             // copy: a is still needed
+auto c = std::move(a);  // move: a is now empty; do not use it
+```
+
+In practice: return large objects by value, and do not write `return std::move(v)`, which blocks an optimisation.
+
+## Exposing a class to R with modules
+
+Sometimes you want an object that lives across calls, such as a sampler you can extend. **Rcpp modules** do this.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+class BetaBinomial {
+  double a_, b_;
+
+ public:
+  BetaBinomial(double a, double b) : a_(a), b_(b) {}
+  void observe(int heads, int tosses) {
+    a_ += heads;
+    b_ += tosses - heads;
+  }
+  double mean() const { return a_ / (a_ + b_); }
+  NumericVector interval(double level) const {
+    const double t = (1 - level) / 2;
+    return NumericVector::create(R::qbeta(t, a_, b_, 1, 0),
+                                 R::qbeta(1 - t, a_, b_, 1, 0));
+  }
+};
+
+RCPP_MODULE(beta_module) {
+  class_<BetaBinomial>("BetaBinomial")
+      .constructor<double, double>("Beta(a, b) prior")
+      .method("observe", &BetaBinomial::observe, "Add data")
+      .method("interval", &BetaBinomial::interval, "Equal-tailed credible interval")
+      .property("mean", &BetaBinomial::mean, "Posterior mean");
+}
+```
+
+```{r}
+coin <- new(BetaBinomial, 1, 1)
+coin$observe(7, 10)
+coin$mean
+coin$observe(55, 90)
+round(c(coin$mean, coin$interval(0.95)), 3)
+```
+
+Module objects live outside R's memory. They do not survive `saveRDS()` or a restart of R.
+
+## User-written log posteriors at full speed
+
+[Chapter 4](04-sugar-rng.qmd) warned that calling an R function in a loop is slow. The alternative is to let the user compile a small C++ function and pass an **external pointer** to it.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+typedef double (*LogPost)(double);  // a pointer to a function: double -> double
+
+double my_target(double x) {
+  return -0.25 * std::pow(x * x - 4, 2);
+}  // two modes, at -2 and 2
+
+// [[Rcpp::export]]
+XPtr<LogPost> target_ptr() { return XPtr<LogPost>(new LogPost(&my_target)); }
+
+// [[Rcpp::export]]
+NumericVector sample_ptr(XPtr<LogPost> ptr, int n, double s) {
+  LogPost f = *ptr;
+  NumericVector out(n);
+  double x = 2, lp = f(x);
+  for (int i = 0; i < n; ++i) {
+    const double y = x + s * R::norm_rand(), lq = f(y);
+    if (std::log(R::unif_rand()) < lq - lp) {
+      x = y;
+      lp = lq;
+    }
+    out[i] = x;
+  }
+  return out;
+}
+
+// [[Rcpp::export]]
+NumericVector sample_rfun(Function f, int n, double s) {
+  NumericVector out(n);
+  double x = 2, lp = as<double>(f(x));
+  for (int i = 0; i < n; ++i) {
+    const double y = x + s * R::norm_rand(), lq = as<double>(f(y));
+    if (std::log(R::unif_rand()) < lq - lp) {
+      x = y;
+      lp = lq;
+    }
+    out[i] = x;
+  }
+  return out;
+}
+```
+
+```{r}
+r_target <- function(x) -0.25 * (x^2 - 4)^2
+p <- target_ptr()
+set.seed(1)
+a <- sample_ptr(p, 1e4, 2)
+set.seed(1)
+b <- sample_rfun(r_target, 1e4, 2)
+all.equal(a, b)
+bench::mark(
+  pointer = sample_ptr(p, 1e4, 2),
+  r_function = sample_rfun(r_target, 1e4, 2),
+  check = FALSE
+)[, c("expression", "median")]
+```
+
+::: {.callout-tip}
+## Exercises
+1. Add a `LogisticRegression` struct to the template sampler.
+2. Give `RunningMoments` a method `merge(const RunningMoments& other)`, so that parallel chains can be combined.
+3. Replace the adaptive scalar step in `metropolis` with a full covariance, following [the HMM version](../hmm/06-metropolis.qmd).
+
+<details><summary>Solution to 1</summary>
+
+```cpp
+struct LogisticRegression {
+  const mat& X;
+  const vec& y;
+  double tau;
+  double log_post(const vec& b) const {
+    const vec eta = X * b;
+    // log(1 + exp(eta)), computed safely
+    const vec l = arma::clamp(eta, 0.0, arma::datum::inf) +
+                  arma::log1p(arma::exp(-arma::abs(eta)));
+    return arma::dot(y, eta) - arma::accu(l) - 0.5 * arma::dot(b, b) / (tau * tau);
+  }
+};
+```
+
+</details>
+:::
+
+## Further reading
+
+@rcppbook2013 has a chapter on modules and another on extending Rcpp.
+
+::: {#refs}
+:::

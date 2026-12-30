@@ -1,0 +1,222 @@
+---
+title: "Linear algebra with RcppArmadillo"
+subtitle: "Matrix code that reads like mathematics, and a full Bayesian regression sampler built from it."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+Armadillo [@armadillo2016] is a C++ library for matrices whose syntax resembles MATLAB. RcppArmadillo [@rcpparmadillo2014] connects it to R. Install it once with `install.packages("RcppArmadillo")`, then start each file like this:
+
+```cpp
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>  // replaces Rcpp.h; do not include both
+```
+
+## Phrasebook
+
+| Task | R | Armadillo |
+|---|---|---|
+| Types | `matrix`, vector | `arma::mat`, `arma::vec`, `arma::rowvec`, `arma::cube` |
+| Matrix product | `A %*% B` | `A * B` |
+| Element by element | `A * B` | `A % B` |
+| Transpose | `t(A)` | `A.t()` |
+| Solve $\mathbf A\mathbf x=\mathbf b$ | `solve(A, b)` | `arma::solve(A, b)` |
+| Cholesky | `chol(A)` (upper) | `arma::chol(A)` or `arma::chol(A, "lower")` |
+| Log determinant | `determinant(A)` | `arma::log_det_sympd(A)` |
+| Cross product | `crossprod(X)` | `X.t() * X` |
+| Column, row | `A[, 1]`, `A[1, ]` | `A.col(0)`, `A.row(0)` |
+| Block | `A[1:2, 3:4]` | `A.submat(0, 2, 1, 3)` |
+| Identity, zeros | `diag(3)` | `arma::eye(3, 3)`, `arma::zeros(3, 3)` |
+| Sum of all | `sum(A)` | `arma::accu(A)` |
+| Eigenvalues | `eigen(A)` | `arma::eig_sym(val, vec, A)` |
+
+::: {.callout-warning}
+## `*` and `%` are swapped
+In R, `*` is element by element. In Armadillo, `*` is the matrix product and `%` is element by element. If the shapes happen to match, the wrong one compiles and runs.
+:::
+
+## The rule that matters most
+
+**Never invert a matrix just to multiply by it.** Solving is faster and more accurate. For covariance matrices, use the Cholesky factor.
+
+| You want | Do not write | Write |
+|---|---|---|
+| $\mathbf A^{-1}\mathbf b$ | `inv(A) * b` | `solve(A, b)` |
+| $\mathbf b^\top\mathbf\Sigma^{-1}\mathbf b$ | `b.t() * inv(S) * b` | `z = solve(trimatl(L), b); dot(z, z)` |
+| $\log\lvert\mathbf\Sigma\rvert$ | `log(det(S))` | `2 * accu(log(L.diag()))` |
+
+`trimatl` tells Armadillo that the matrix is lower triangular, so it can use fast substitution.
+
+## Multivariate normal
+
+With $\mathbf\Sigma=\mathbf L\mathbf L^\top$, a draw is $\boldsymbol\mu+\mathbf L\mathbf z$ with $\mathbf z\sim\N(\mathbf 0,\mathbf I)$, and the log density is
+
+$$
+\log\N(\bx\mid\boldsymbol\mu,\mathbf\Sigma)=-\tfrac d2\log2\pi-\sum_i\log L_{ii}-\tfrac12\bigl\|\mathbf L^{-1}(\bx-\boldsymbol\mu)\bigr\|^2 .
+$$
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+
+// [[Rcpp::export]]
+arma::vec dmvnorm_log(const arma::mat& X, const arma::vec& mu, const arma::mat& Sigma) {
+  const arma::mat L = arma::chol(Sigma, "lower");
+  arma::mat R = X.t();
+  R.each_col() -= mu;  // one observation per column
+  const arma::mat Z = arma::solve(arma::trimatl(L), R);
+  const double c = -0.5 * X.n_cols * std::log(2 * M_PI) -
+                   arma::accu(arma::log(L.diag()));
+  return c - 0.5 * arma::sum(arma::square(Z), 0).t();
+}
+
+// [[Rcpp::export]]
+arma::mat rmvnorm(int n, const arma::vec& mu, const arma::mat& Sigma) {
+  const arma::mat L = arma::chol(Sigma, "lower");
+  arma::mat X = L * arma::randn<arma::mat>(mu.n_elem, n);  // uses R's generator
+  X.each_col() += mu;
+  return X.t();
+}
+```
+
+```{r}
+S <- matrix(c(2, 1.2, 1.2, 1), 2)
+set.seed(1)
+X <- rmvnorm(1e5, c(1, -1), S)
+round(cov(X), 2)
+all.equal(
+  drop(dmvnorm_log(X, c(1, -1), S)),
+  mvtnorm::dmvnorm(X, c(1, -1), S, log = TRUE)
+)
+```
+
+## Bayesian linear regression
+
+Model and priors:
+
+$$
+\mathbf y\sim\N(\mathbf X\bbeta,\sigma^2\mathbf I),\qquad \bbeta\sim\N(\mathbf 0,\kappa^2\mathbf I),\qquad \sigma^2\sim\operatorname{InvGamma}(a,b).
+$$
+
+Full conditionals ([derived here](../bayes/04-regression.qmd)):
+
+$$
+\begin{aligned}
+\bbeta\mid\sigma^2,\mathbf y&\sim\N(\mathbf Q^{-1}\mathbf h,\,\mathbf Q^{-1}),\qquad \mathbf Q=\tfrac{\mathbf X^\top\mathbf X}{\sigma^2}+\tfrac{\mathbf I}{\kappa^2},\quad \mathbf h=\tfrac{\mathbf X^\top\mathbf y}{\sigma^2},\\
+\sigma^2\mid\bbeta,\mathbf y&\sim\operatorname{InvGamma}\bigl(a+\tfrac n2,\;b+\tfrac12\|\mathbf y-\mathbf X\bbeta\|^2\bigr).
+\end{aligned}
+$$ {#eq-reg-gibbs}
+
+**Sampling from a precision matrix.** We have $\mathbf Q$, not its inverse. Factor $\mathbf Q=\mathbf U^\top\mathbf U$. Then $\mathbf m=\mathbf U^{-1}\mathbf U^{-\top}\mathbf h$ is the mean, and $\mathbf m+\mathbf U^{-1}\mathbf z$ is a draw. That is one factorisation, two triangular solves, and no inverse.
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+using namespace arma;
+
+// Draw from N(Q^{-1} h, Q^{-1})
+vec rnorm_canonical(const mat& Q, const vec& h) {
+  const mat U = chol(Q);
+  const vec w = solve(trimatl(U.t()), h);
+  return solve(trimatu(U), w + randn<vec>(h.n_elem));
+}
+
+// [[Rcpp::export]]
+Rcpp::List gibbs_lm(const arma::mat& X, const arma::vec& y, int n_iter,
+                    int warmup = 500, double kappa = 10, double a = 2, double b = 1) {
+  const uword n = X.n_rows, p = X.n_cols;
+  const mat XtX = X.t() * X, prior = eye(p, p) / (kappa * kappa);
+  const vec Xty = X.t() * y;
+  const double yty = dot(y, y);
+  mat beta_out(n_iter, p);
+  vec sigma_out(n_iter);
+  double s2 = var(y);
+
+  for (int i = -warmup; i < n_iter; ++i) {
+    const vec beta = rnorm_canonical(XtX / s2 + prior, Xty / s2);
+    const double rss = yty - 2 * dot(beta, Xty) +
+                       dot(beta, XtX * beta);  // no pass over n rows
+    s2 = 1.0 / R::rgamma(a + 0.5 * n, 1.0 / (b + 0.5 * rss));
+    if (i >= 0) {
+      beta_out.row(i) = beta.t();
+      sigma_out[i] = std::sqrt(s2);
+    }
+  }
+  return Rcpp::List::create(Rcpp::_["beta"] = beta_out, Rcpp::_["sigma"] = sigma_out);
+}
+```
+
+```{r}
+X <- model.matrix(~ scale(wt) + scale(hp), mtcars)
+set.seed(1)
+fit <- gibbs_lm(X, mtcars$mpg, 10000, kappa = 100)
+rbind(
+  bayes = c(
+    intercept = mean(fit$beta[, 1]),
+    wt = mean(fit$beta[, 2]),
+    hp = mean(fit$beta[, 3]),
+    sigma = mean(fit$sigma)
+  ),
+  lm = c(
+    coef(lm(mpg ~ scale(wt) + scale(hp), mtcars)),
+    sigma(lm(mpg ~ wt + hp, mtcars))
+  )
+) |>
+  round(2)
+```
+
+With a weak prior the answer matches least squares, as it should.
+
+```{r}
+#| label: fig-lm-bands
+#| fig-cap: "Posterior of the regression line of fuel economy on weight, from 150 draws at average horsepower."
+#| fig-height: 3.9
+#| code-fold: true
+g <- seq(min(X[, 2]), max(X[, 2]), length = 60)
+k <- sample(10000, 150)
+L <- do.call(
+  rbind,
+  lapply(k, \(i) {
+    data.frame(
+      i,
+      w = g * sd(mtcars$wt) + mean(mtcars$wt),
+      m = fit$beta[i, 1] + fit$beta[i, 2] * g
+    )
+  })
+)
+ggplot(L, aes(w, m)) +
+  geom_line(aes(group = i), alpha = .12, colour = state_col[["1"]]) +
+  geom_point(data = mtcars, aes(wt, mpg), size = 2.2) +
+  labs(x = "Weight (1,000 lb)", y = "Miles per gallon")
+```
+
+## Sharing memory
+
+Function arguments of type `const arma::mat&` or `arma::mat&` use R's memory directly, with no copy. An `arma::mat` taken **by value** is copied. So reading by `const&` is both safe and free.
+
+::: {.callout-note}
+## Armadillo or Eigen?
+RcppEigen is the main alternative. It is often faster for small fixed-size matrices and has richer sparse solvers. Armadillo is easier to read and relies on your BLAS for large products. Choose one and learn it well.
+:::
+
+::: {.callout-tip}
+## Exercises
+1. Write `quad_form(mat S, vec x)` that computes $\bx^\top\mathbf S^{-1}\bx$ with a Cholesky factor.
+2. Change the prior on $\bbeta$ to $\N(\mathbf 0,\sigma^2\kappa^2\mathbf I)$. Which full conditionals change?
+3. Benchmark `inv(A) * b` against `solve(A, b)` for a 500 by 500 matrix.
+
+<details><summary>Hints</summary>
+
+1. `vec z = solve(trimatl(chol(S, "lower")), x); return dot(z, z);`
+2. Both. $\mathbf Q=(\mathbf X^\top\mathbf X+\kappa^{-2}\mathbf I)/\sigma^2$, and $\sigma^2$ gains $p/2$ in the shape and $\|\bbeta\|^2/(2\kappa^2)$ in the rate.
+
+</details>
+:::
+
+## References
+
+::: {#refs}
+:::
