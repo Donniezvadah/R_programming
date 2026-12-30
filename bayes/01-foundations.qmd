@@ -1,0 +1,230 @@
+---
+title: "Learning from data"
+subtitle: "Bayes' theorem, conjugate priors, intervals and predictions, with every formula derived."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Bayes' theorem
+
+Before seeing data we hold a **prior** $\pi(\theta)$. The **likelihood** $p(y\mid\theta)$ says how probable the data are for each value of $\theta$. The **posterior** combines them:
+
+$$
+\underbrace{p(\theta\mid y)}_{\text{posterior}}=\frac{\overbrace{p(y\mid\theta)}^{\text{likelihood}}\;\overbrace{\pi(\theta)}^{\text{prior}}}{\underbrace{\int p(y\mid\theta)\,\pi(\theta)\,d\theta}_{\text{marginal likelihood }p(y)}}\;\propto\;p(y\mid\theta)\,\pi(\theta).
+$$ {#eq-bayes}
+
+It follows in one line from writing the joint density two ways: $p(y,\theta)=p(y\mid\theta)\pi(\theta)=p(\theta\mid y)p(y)$.
+
+The denominator does not depend on $\theta$. That is why "$\propto$" is so useful: we may ignore constants until the end, and MCMC never needs them at all.
+
+### A warm-up with a medical test
+
+A disease affects 1% of people. A test detects 95% of cases and gives a false alarm for 5% of healthy people. You test positive. How worried should you be?
+
+$$
+\Prob(D\mid+)=\frac{0.95\times0.01}{0.95\times0.01+0.05\times0.99}\approx0.16 .
+$$
+
+In 10,000 people, about 95 of the 100 with the disease test positive, but so do 495 of the 9,900 without it. Most positives are false. Ignoring the 1% is called **base-rate neglect**, and it is the most common error in reasoning about evidence.
+
+## The beta-binomial model
+
+Toss a coin $n$ times and see $y$ heads. With a $\operatorname{Beta}(a,b)$ prior on the probability $\theta$,
+
+$$
+p(\theta\mid y)\;\propto\;\underbrace{\theta^{y}(1-\theta)^{n-y}}_{\text{binomial}}\;\underbrace{\theta^{a-1}(1-\theta)^{b-1}}_{\text{beta}}=\theta^{a+y-1}(1-\theta)^{b+n-y-1},
+$$
+
+which we recognise as $\operatorname{Beta}(a+y,\,b+n-y)$. A prior that gives a posterior in the same family is called **conjugate**. Its parameters read as imaginary data: $a$ prior heads and $b$ prior tails.
+
+```{=html}
+<div data-viz="beta"></div>
+```
+
+### Shrinkage
+
+The posterior mean is a weighted average of the prior mean and the sample proportion:
+
+$$
+\E(\theta\mid y)=\frac{a+y}{a+b+n}=\underbrace{\frac{a+b}{a+b+n}}_{\text{prior weight}}\cdot\frac{a}{a+b}+\underbrace{\frac{n}{a+b+n}}_{\text{data weight}}\cdot\frac yn .
+$$ {#eq-shrink}
+
+As $n$ grows the data weight goes to one. The same pattern, *precision-weighted averaging*, appears in every model in this section.
+
+## Conjugate pairs
+
+| Likelihood | Prior | Posterior |
+|---|---|---|
+| $\text{Binomial}(n,\theta)$ | $\operatorname{Beta}(a,b)$ | $\operatorname{Beta}(a+y,\;b+n-y)$ |
+| $\text{Multinomial}(\bth)$ | $\Dir(\boldsymbol\alpha)$ | $\Dir(\boldsymbol\alpha+\mathbf y)$ |
+| $\Pois(\lambda)$ | $\Ga(a,b)$ | $\Ga(a+\sum y_i,\;b+n)$ |
+| $\text{Exponential}(\lambda)$ | $\Ga(a,b)$ | $\Ga(a+n,\;b+\sum y_i)$ |
+| $\N(\mu,\sigma^2)$, $\sigma^2$ known | $\N(m_0,s_0^2)$ | $\N(m_n,s_n^2)$, below |
+| $\N(\mu,\sigma^2)$, $\mu$ known | $\operatorname{InvGamma}(a,b)$ | $\operatorname{InvGamma}\bigl(a+\frac n2,\;b+\frac12\sum(y_i-\mu)^2\bigr)$ |
+
+For the normal mean, precisions add and means are averaged by precision:
+
+$$
+\frac1{s_n^2}=\frac1{s_0^2}+\frac n{\sigma^2},\qquad m_n=s_n^2\left(\frac{m_0}{s_0^2}+\frac{n\bar y}{\sigma^2}\right).
+$$ {#eq-normal}
+
+::: {.callout-note collapse="true"}
+## Deriving the normal result by completing the square
+The log posterior is
+$$
+-\frac{(\mu-m_0)^2}{2s_0^2}-\frac{\sum_i(y_i-\mu)^2}{2\sigma^2}+c
+=-\frac12\Bigl(\underbrace{\frac1{s_0^2}+\frac n{\sigma^2}}_{A}\Bigr)\mu^2+\Bigl(\underbrace{\frac{m_0}{s_0^2}+\frac{n\bar y}{\sigma^2}}_{B}\Bigr)\mu+c'.
+$$
+Any density with log $-\frac12A\mu^2+B\mu$ is $\N(B/A,\,1/A)$. This trick derives every normal full conditional you will ever need.
+:::
+
+The gamma and Dirichlet rows are the building blocks of the [HMM Gibbs sampler](../hmm/07-gibbs.qmd).
+
+## Choosing a prior
+
+| Kind | Example | When |
+|---|---|---|
+| Informative | $\N(120,10^2)$ for systolic blood pressure | Good earlier evidence, which you can cite |
+| Weakly informative | $\N(0,2.5^2)$ for a standardised regression coefficient | The sensible default |
+| Reference, Jeffreys | $\operatorname{Beta}(\frac12,\frac12)$ for a proportion | You want minimal influence and good frequentist behaviour |
+| Flat | $\pi(\mu)\propto1$ | Only when you have checked that the posterior is proper |
+
+"Flat" is not "uninformative". A flat prior on $\theta$ is not flat on $\log\theta$ or $\theta^2$. It also says that $\mu=10^{9}$ is as plausible as $\mu=1$.
+
+### Look at what the prior predicts
+
+The best check is to simulate data from it. Here is a logistic regression with standardised predictors. The wide prior, which looks cautious, is in fact extreme.
+
+```{r}
+#| label: fig-prior-pred
+#| fig-cap: "Success probabilities implied by two priors in a logistic regression with five predictors. The \"vague\" N(0, 10²) prior insists that almost every outcome is certain."
+#| fig-height: 3.5
+set.seed(1)
+p <- function(s) {
+  b <- matrix(rnorm(6 * 2e4, 0, s), ncol = 6)
+  plogis(b[, 1] + rowSums(b[, -1] * matrix(rnorm(1e5), ncol = 5)))
+}
+d <- data.frame(
+  p = c(p(10), p(1)),
+  s = rep(c("Coefficients ~ N(0, 10²)", "Coefficients ~ N(0, 1)"), each = 2e4)
+)
+ggplot(d, aes(p)) +
+  geom_histogram(breaks = seq(0, 1, .04), fill = state_col[["1"]], colour = "white") +
+  facet_wrap(~s) +
+  labs(x = "Implied probability of success", y = "Prior draws")
+```
+
+## Sensitivity: does the prior matter here?
+
+Report how the answer changes when the prior does. Below, 7 successes in 20 trials under three priors.
+
+```{r}
+#| label: fig-sensitivity
+#| fig-cap: "Prior (dashed) and posterior (solid) for 7 successes in 20 trials. The first two priors lead to nearly the same conclusion. The sceptical one does not, and the reader deserves to know."
+#| fig-height: 3.5
+#| code-fold: true
+pr <- list(
+  `Uniform: Beta(1, 1)` = c(1, 1),
+  `Weak: Beta(2, 2)` = c(2, 2),
+  `Sceptical: Beta(40, 40)` = c(40, 40)
+)
+g <- seq(.001, .999, .002)
+d <- do.call(
+  rbind,
+  lapply(names(pr), \(k) {
+    a <- pr[[k]]
+    data.frame(
+      g,
+      y = c(dbeta(g, a[1], a[2]), dbeta(g, a[1] + 7, a[2] + 13)),
+      w = rep(c("Prior", "Posterior"), each = length(g)),
+      k = factor(k, names(pr))
+    )
+  })
+)
+ggplot(d, aes(g, y, linetype = w, colour = w)) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~k) +
+  scale_x_continuous(breaks = c(0, .5, 1)) +
+  scale_linetype_manual(values = c(Prior = 2, Posterior = 1), name = NULL) +
+  scale_colour_manual(
+    values = c(Prior = state_col[["1"]], Posterior = state_col[["2"]]),
+    name = NULL
+  ) +
+  labs(x = expression(theta), y = "Density")
+```
+
+## Summarising a posterior
+
+**Point estimates.** Mean, median and mode each minimise a different loss: squared error, absolute error and zero-one loss.
+
+**Credible intervals.** A 95% credible interval $[l,u]$ satisfies $\Prob(l\le\theta\le u\mid y)=0.95$. This is the statement people *wish* a confidence interval made. A confidence interval instead promises that 95% of intervals built this way would contain the true value.
+
+- **Equal-tailed:** cut 2.5% from each end. Simple, and unchanged by monotone transformations.
+- **Highest density:** the shortest such interval. Better for skewed posteriors. [Code here](../rcpp/05-stl.qmd#highest-posterior-density-intervals).
+
+**Probabilities of interest.** Ask your question directly: $\Prob(\theta>0.5\mid y)$ is just the fraction of draws above 0.5.
+
+```{r}
+post <- c(1 + 7, 1 + 13)
+c(
+  mean = post[1] / sum(post),
+  lower = qbeta(.025, post[1], post[2]),
+  upper = qbeta(.975, post[1], post[2]),
+  prob_above_half = 1 - pbeta(.5, post[1], post[2])
+) |>
+  round(3)
+```
+
+## Prediction
+
+To predict new data, average the likelihood over the posterior:
+
+$$
+p(\tilde y\mid y)=\int p(\tilde y\mid\theta)\,p(\theta\mid y)\,d\theta .
+$$ {#eq-predictive}
+
+By simulation: draw $\theta$ from the posterior, draw $\tilde y$ given that $\theta$, repeat. Plugging in a single estimate skips the first source of uncertainty and gives forecasts that are too confident.
+
+```{r}
+#| label: fig-pred
+#| fig-cap: "Predicted successes in 20 new trials. The full posterior predictive (bars) is wider than the forecast that plugs in the estimate (points)."
+#| fig-height: 3.4
+#| code-fold: true
+set.seed(1)
+yt <- rbinom(1e5, 20, rbeta(1e5, 8, 14))
+d <- data.frame(
+  y = 0:20,
+  full = as.vector(table(factor(yt, 0:20))) / 1e5,
+  plug = dbinom(0:20, 20, 8 / 22)
+)
+ggplot(d, aes(y)) +
+  geom_col(aes(y = full), fill = "#8fabd3", width = .8) +
+  geom_line(aes(y = plug), colour = state_col[["2"]]) +
+  geom_point(aes(y = plug), colour = state_col[["2"]], size = 2.6) +
+  labs(x = "Successes in 20 new trials", y = "Probability")
+```
+
+::: {.callout-tip}
+## Check yourself
+1. Your prior is Beta(3, 7) and you see 12 successes in 20. What is the posterior, and its mean?
+2. Derive the Poisson–gamma posterior.
+3. Why can you ignore the binomial coefficient in the likelihood?
+
+<details><summary>Answers</summary>
+
+1. Beta(15, 15), with mean 0.5. The prior mean was 0.3 and the sample proportion 0.6.
+2. $\prod_i\lambda^{y_i}e^{-\lambda}\cdot\lambda^{a-1}e^{-b\lambda}=\lambda^{a+\sum y_i-1}e^{-(b+n)\lambda}$, which is $\Ga(a+\sum y_i,b+n)$.
+3. It does not involve $\theta$, so it cancels between the numerator and denominator of @eq-bayes.
+
+</details>
+:::
+
+## References
+
+See @bda3, chapters 1 to 3.
+
+::: {#refs}
+:::

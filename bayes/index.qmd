@@ -1,0 +1,59 @@
+---
+title: "Bayesian statistics, from idea to sampler"
+subtitle: "What a posterior is, how to compute one, how to check it, and how to write the C++ that does the work."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+Bayesian statistics rests on one idea: **describe uncertainty with probability, and update it with data**. The idea takes a page. Turning it into numbers for a real model takes the rest of this section.
+
+```{=html}
+<div data-viz="beta"></div>
+```
+
+Choose a strong prior, such as Beta(30, 30), and a coin with bias 0.9. Toss ten times, then a hundred. Watch the prior lose the argument.
+
+## The route
+
+| Chapter | Question it answers |
+|---|---|
+| [1. Learning from data](01-foundations.qmd) | What are the prior, likelihood and posterior, and when is the answer exact? |
+| [2. Monte Carlo](02-monte-carlo.qmd) | How do random numbers compute integrals? |
+| [3. Markov chain Monte Carlo](03-mcmc.qmd) | How do I sample from a density known only up to a constant? |
+| [4. Bayesian regression](04-regression.qmd) | How do Gibbs samplers handle linear and probit regression? |
+| [5. Hierarchical models](05-hierarchical.qmd) | How do groups borrow strength from one another? |
+| [6. HMC for logistic regression](06-hmc.qmd) | How do I write a gradient-based sampler? |
+| [7. Diagnostics and workflow](07-diagnostics.qmd) | Can I trust the output? |
+| [8. Comparing models](08-comparison.qmd) | Which model should I prefer? |
+| [9. Mixture models](09-mixtures.qmd) | What if the data come from hidden groups? |
+
+After chapter 9 you are ready for [hidden Markov models](../hmm/index.qmd), which are mixtures with memory.
+
+## The workflow
+
+Fitting is one step of six, and rarely the one that goes wrong [@gelman2020].
+
+{{< include ../assets/diagrams/_workflow.qmd >}}
+
+## Conventions
+
+| Symbol | Meaning |
+|---|---|
+| $\theta$, $\bth$ | Unknown parameter, or a vector of them |
+| $y$, $\mathbf y$ | Observed data |
+| $\tilde y$ | Data not yet observed |
+| $\pi(\theta)$ | Prior density |
+| $p(y\mid\theta)$ | Likelihood |
+| $p(\theta\mid y)$ | Posterior density |
+| $\Ga(a,b)$ | Gamma with shape $a$ and **rate** $b$ |
+| $\N(\mu,\sigma^2)$ | Normal with **variance** $\sigma^2$ |
+
+## References
+
+The standard text is @bda3. @mcelreath2020 is gentler and full of insight. @robertcasella2004 covers the theory of Monte Carlo, and @handbook2011 collects expert chapters on MCMC.
+
+::: {#refs}
+:::

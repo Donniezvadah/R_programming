@@ -1,0 +1,265 @@
+---
+title: "Markov chain Monte Carlo"
+subtitle: "Build a random walk whose long-run behaviour is your posterior. Two algorithms, one theory, and C++ for both."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The idea
+
+We cannot draw independently from the posterior. We *can* build a Markov chain that visits each region in proportion to its posterior probability. Run it long enough and its history serves as a sample. Successive draws are correlated, so they carry less information than independent ones, but averages over them still converge.
+
+```{=html}
+<div data-viz="sampler" data-mode="all"></div>
+```
+
+## The theory you need
+
+A chain moves by a transition kernel $K(\theta'\mid\theta)$. The target $\pi$ is **stationary** if one step leaves it unchanged:
+
+$$
+\int\pi(\theta)\,K(\theta'\mid\theta)\,d\theta=\pi(\theta').
+$$
+
+An easy way to guarantee this is **detailed balance**, $\pi(\theta)K(\theta'\mid\theta)=\pi(\theta')K(\theta\mid\theta')$. If the chain can also reach everywhere (**irreducible**) and does not cycle (**aperiodic**), then for almost any start
+
+$$
+\frac1S\sum_{s=1}^Sh(\theta_s)\;\longrightarrow\;\E_\pi\{h(\theta)\}.
+$$
+
+## Algorithm 1: Metropolis–Hastings
+
+::: {.algorithm}
+Metropolis–Hastings
+
+1. Propose $\theta'\sim q(\cdot\mid\theta)$.
+2. Compute $r=\dfrac{\pi(\theta')\,q(\theta\mid\theta')}{\pi(\theta)\,q(\theta'\mid\theta)}$.
+3. Move to $\theta'$ with probability $\min(1,r)$. Otherwise stay, and record $\theta$ again.
+:::
+
+The proof is in the [HMM chapter on Metropolis–Hastings](../hmm/06-metropolis.qmd#why-it-works). Here we focus on using it well.
+
+### A complete example: dose and response
+
+A classic small data set [@bda3]: four doses, five animals each, and the number that died. The model is a logistic regression,
+
+$$
+y_i\sim\text{Binomial}(n_i,p_i),\qquad \operatorname{logit}(p_i)=\alpha+\beta x_i,\qquad \alpha\sim\N(0,2^2),\;\beta\sim\N(10,10^2).
+$$
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+using namespace arma;
+
+double log_posterior(const vec& t, const vec& x, const vec& y, const vec& n) {
+  double lp = -t[0] * t[0] / 8.0 - (t[1] - 10) * (t[1] - 10) / 200.0;
+  for (uword i = 0; i < x.n_elem; ++i) {
+    const double eta = t[0] + t[1] * x[i];
+    // log(1 + exp(eta)) without overflow
+    const double l1p = eta > 0 ? eta + std::log1p(std::exp(-eta))
+                               : std::log1p(std::exp(eta));
+    lp += y[i] * eta - n[i] * l1p;
+  }
+  return lp;
+}
+
+// [[Rcpp::export]]
+Rcpp::List bioassay(const arma::vec& x, const arma::vec& y, const arma::vec& n,
+                    arma::vec start, const arma::mat& prop_cov, int n_iter) {
+  const mat L = chol(prop_cov, "lower");
+  mat out(n_iter, 2);
+  double lp = log_posterior(start, x, y, n);
+  int acc = 0;
+  for (int i = 0; i < n_iter; ++i) {
+    const vec prop = start + L * randn<vec>(2);
+    const double lq = log_posterior(prop, x, y, n);
+    if (std::log(R::unif_rand()) < lq - lp) {
+      start = prop;
+      lp = lq;
+      ++acc;
+    }
+    out.row(i) = start.t();
+  }
+  return Rcpp::List::create(Rcpp::_["draws"] = out,
+                            Rcpp::_["accept"] = double(acc) / n_iter);
+}
+```
+
+```{r}
+x <- c(-0.86, -0.30, -0.05, 0.73)
+n <- rep(5, 4)
+y <- c(0, 1, 3, 5)
+S0 <- matrix(c(1, 2, 2, 25), 2)
+set.seed(1)
+pilot <- bioassay(x, y, n, c(0, 5), S0, 5000) # find the shape
+fit <- bioassay(x, y, n, c(0, 5), 2.38^2 / 2 * cov(pilot$draws), 50000) # use it
+d <- fit$draws[-(1:1000), ]
+c(
+  accept = fit$accept,
+  alpha = mean(d[, 1]),
+  beta = mean(d[, 2]),
+  prob_harmful = mean(d[, 2] > 0)
+) |>
+  round(3)
+```
+
+The factor $2.38^2/d$ is the optimal scaling for a random walk with a proposal shaped like the target [@roberts1997].
+
+```{r}
+#| label: fig-bioassay
+#| fig-cap: "Left: joint posterior of intercept and slope. Right: the dose at which half the animals die, LD50 = −α/β. Any function of the parameters has a posterior: transform the draws."
+#| fig-height: 4
+#| code-fold: true
+k <- d[seq(1, nrow(d), 8), ]
+(ggplot(data.frame(a = k[, 1], b = k[, 2]), aes(a, b)) +
+  geom_point(alpha = .12, size = .9, colour = state_col[["1"]]) +
+  labs(x = expression(alpha), y = expression(beta))) +
+  (ggplot(data.frame(v = -d[, 1] / d[, 2])[d[, 2] > 0, , drop = FALSE], aes(v)) +
+    geom_histogram(bins = 200, fill = "#8fabd3") +
+    coord_cartesian(xlim = c(-.6, .5)) +
+    labs(x = "LD50, log g/ml", y = "Draws"))
+```
+
+## Algorithm 2: Gibbs
+
+If each full conditional is a standard distribution, sample them in turn.
+
+::: {.algorithm}
+Gibbs sampler
+
+1. Draw $\theta_1\sim p(\theta_1\mid\theta_2,\dots,\theta_d,y)$.
+2. Draw $\theta_2\sim p(\theta_2\mid\theta_1,\theta_3,\dots,\theta_d,y)$, using the new $\theta_1$.
+3. Continue to $\theta_d$. That is one iteration.
+:::
+
+**Finding a full conditional.** Write the joint density $p(y,\bth)$. Cross out every factor without $\theta_j$. Recognise what is left.
+
+### Example: a change point
+
+British coal-mining disasters per year, 1851 to 1962. When did the rate drop?
+
+$$
+y_t\sim\begin{cases}\Pois(\lambda)&t\le\tau\\ \Pois(\phi)&t>\tau\end{cases}\qquad \lambda,\phi\sim\Ga(2,1),\quad \tau\sim\text{Uniform}\{1,\dots,n-1\}.
+$$
+
+With $S_\tau=\sum_{t\le\tau}y_t$ and total $S_n$, the full conditionals are
+
+$$
+\begin{aligned}
+\lambda\mid\cdot&\sim\Ga(2+S_\tau,\;1+\tau),\qquad \phi\mid\cdot\sim\Ga(2+S_n-S_\tau,\;1+n-\tau),\\
+\Prob(\tau=k\mid\cdot)&\propto\lambda^{S_k}e^{-k\lambda}\,\phi^{S_n-S_k}e^{-(n-k)\phi}.
+\end{aligned}
+$$
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+DataFrame change_point(const NumericVector& y, int n_iter) {
+  const int n = y.size();
+  const NumericVector S = cumsum(y);
+  NumericVector lam(n_iter), phi(n_iter), lp(n - 1);
+  IntegerVector tau(n_iter);
+  int k = n / 2;
+  for (int i = 0; i < n_iter; ++i) {
+    const double l = R::rgamma(2 + S[k - 1], 1.0 / (1 + k));
+    const double p = R::rgamma(2 + S[n - 1] - S[k - 1], 1.0 / (1 + n - k));
+    for (int j = 1; j < n; ++j)  // log weight of tau = j
+      lp[j - 1] = S[j - 1] * std::log(l / p) - j * (l - p);
+    const NumericVector w = exp(lp - max(lp));
+    double u = R::unif_rand() * sum(w);
+    k = 1;
+    while (k < n - 1 && (u -= w[k - 1]) > 0) ++k;
+    lam[i] = l;
+    phi[i] = p;
+    tau[i] = k;
+  }
+  return DataFrame::create(_["lambda"] = lam, _["phi"] = phi, _["tau"] = tau);
+}
+```
+
+```{r}
+#| label: fig-coal
+#| fig-cap: "Top: disasters per year with the posterior mean rate and 95% band. Bottom: posterior probability of each change year."
+#| fig-height: 5
+coal <- c(
+  4, 5, 4, 1, 0, 4, 3, 4, 0, 6, 3, 3, 4, 0, 2, 6, 3, 3, 5, 4, 5, 3, 1, 4, 4, 1, 5,
+  5, 3, 4, 2, 5, 2, 2, 3, 4, 2, 1, 3, 2, 2, 1, 1, 1, 1, 3, 0, 0, 1, 0, 1, 1, 0, 0,
+  3, 1, 0, 3, 2, 2, 0, 1, 1, 1, 0, 1, 0, 1, 0, 0, 0, 2, 1, 0, 0, 0, 1, 1, 0, 2, 3,
+  3, 1, 1, 2, 1, 1, 1, 1, 2, 4, 2, 0, 0, 0, 1, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0,
+  0, 1, 0, 1
+)
+set.seed(1)
+g <- change_point(coal, 20000)[-(1:500), ]
+yr <- 1850 + seq_along(coal)
+R <- sapply(seq_along(coal), \(t) ifelse(t <= g$tau, g$lambda, g$phi))
+a <- data.frame(
+  yr,
+  coal,
+  m = colMeans(R),
+  lo = apply(R, 2, quantile, .025),
+  hi = apply(R, 2, quantile, .975)
+)
+p1 <- ggplot(a, aes(yr)) +
+  geom_col(aes(y = coal), fill = "#cfdaea") +
+  geom_ribbon(aes(ymin = lo, ymax = hi), fill = state_col[["2"]], alpha = .25) +
+  geom_line(aes(y = m), colour = state_col[["2"]], linewidth = 1) +
+  labs(x = NULL, y = "Disasters")
+p2 <- ggplot(data.frame(y = 1850 + g$tau), aes(y)) +
+  geom_bar(aes(y = after_stat(prop)), fill = state_col[["1"]]) +
+  coord_cartesian(xlim = range(yr)) +
+  labs(x = "Year", y = "Probability")
+p1 / p2 + plot_layout(heights = c(2, 1))
+```
+
+The rate fell from `r sprintf("%.1f", mean(g$lambda))` to `r sprintf("%.1f", mean(g$phi))` disasters a year, most probably around `r 1850 + as.integer(names(which.max(table(g$tau))))`. A change-point model is an HMM in which you can only move forward, so [that section](../hmm/index.qmd) is the natural next step.
+
+## Which one?
+
+| | Metropolis–Hastings | Gibbs |
+|---|---|---|
+| Needs | The density up to a constant | Samplers for each full conditional |
+| Tuning | Proposal size and shape | None |
+| Acceptance | 25 to 45% | Always |
+| Weak spot | High dimension | Strong correlation between blocks |
+| Repair | Better covariance, or HMC | Update correlated parameters together |
+
+## How much is a chain worth?
+
+Correlated draws carry less information. With lag-$k$ autocorrelation $\rho_k$,
+
+$$
+\text{ESS}=\frac{S}{1+2\sum_{k\ge1}\rho_k},\qquad \text{MCSE}=\frac{\operatorname{sd}}{\sqrt{\text{ESS}}} .
+$$ {#eq-ess}
+
+```{r}
+ac <- acf(d[, 2], 60, plot = FALSE)$acf[-1]
+c(
+  draws = nrow(d),
+  ess = posterior::ess_mean(d[, 2]),
+  mcse = posterior::mcse_mean(d[, 2])
+) |>
+  round(3)
+```
+
+**Do not thin** to reduce autocorrelation, unless storage is a problem. Throwing away draws always loses information.
+
+::: {.callout-warning}
+## Four rules
+1. Run at least four chains from scattered starting points.
+2. Discard warm-up, and never adapt after it.
+3. Check $\widehat R$ and ESS before looking at results ([Chapter 7](07-diagnostics.qmd)).
+4. Record rejected proposals as repeats.
+:::
+
+## References
+
+The originals are short and readable: @metropolis1953, @hastings1970, @geman1984 and @gelfandsmith1990.
+
+::: {#refs}
+:::

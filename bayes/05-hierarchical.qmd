@@ -1,0 +1,243 @@
+---
+title: "Hierarchical models"
+subtitle: "Let groups learn from one another. The estimates improve, and the sampler gets harder."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Three ways to analyse groups
+
+Eight schools each ran a coaching programme and estimated its effect on test scores [@rubin1981].
+
+| School | A | B | C | D | E | F | G | H |
+|---|---|---|---|---|---|---|---|---|
+| Effect $y_j$ | 28 | 8 | −3 | 7 | −1 | 1 | 18 | 12 |
+| Standard error $\sigma_j$ | 15 | 10 | 16 | 11 | 9 | 11 | 10 | 18 |
+
+- **No pooling:** take each estimate at face value. School A's coaching is worth 28 points. That is hard to believe with a standard error of 15.
+- **Complete pooling:** all schools are the same. Use one average, and ignore any real differences.
+- **Partial pooling:** the schools are *similar but not identical*. Let the data decide how similar.
+
+## The model
+
+{{< include ../assets/diagrams/_hier-dag.qmd >}}
+
+$$
+\begin{aligned}
+y_j\mid\theta_j&\sim\N(\theta_j,\sigma_j^2), &&\text{data given the true effects}\\
+\theta_j\mid\mu,\tau&\sim\N(\mu,\tau^2), &&\text{effects given the population}\\
+\mu\sim\N(0,20^2),\quad\tau&\sim\text{Half-Cauchy}(0,5). &&\text{priors on the population}
+\end{aligned}
+$$ {#eq-hier}
+
+The key parameter is $\tau$, the spread between schools. At $\tau=0$ the schools are identical; as $\tau\to\infty$ they are unrelated.
+
+## Shrinkage
+
+Given $\mu$ and $\tau$, each school effect is a precision-weighted average:
+
+$$
+\E(\theta_j\mid\mu,\tau,y)=(1-B_j)\,y_j+B_j\,\mu,\qquad B_j=\frac{\sigma_j^2}{\sigma_j^2+\tau^2}.
+$$ {#eq-shrinkage}
+
+$B_j$ is the **shrinkage factor**. Noisy schools (large $\sigma_j$) are pulled harder towards the mean.
+
+```{=html}
+<div data-viz="shrink"></div>
+```
+
+## Sampling it, badly
+
+The obvious Gibbs sampler follows @eq-hier directly. For the half-Cauchy prior, use the fact that it is a mixture: if $\tau^2\mid\xi\sim\operatorname{InvGamma}(\frac12,\frac1\xi)$ and $\xi\sim\operatorname{InvGamma}(\frac12,\frac1{A^2})$, then $\tau\sim\text{Half-Cauchy}(0,A)$.
+
+It has a flaw. When $\tau$ is small, the $\theta_j$ are squeezed together; when the $\theta_j$ are close together, the next $\tau$ must be small. The chain gets stuck near zero.
+
+## Sampling it well
+
+There are two standard cures.
+
+**Marginalise.** Integrate the $\theta_j$ out: $y_j\mid\mu,\tau\sim\N(\mu,\sigma_j^2+\tau^2)$. Sample $\tau$, then $\mu$, then $\theta_j$.
+
+**Reparameterise.** Write $\theta_j=\mu+\tau\eta_j$ with $\eta_j\sim\N(0,1)$. In this **non-centred** form $\eta_j$ and $\tau$ are independent in the prior, so the trap disappears. With weak data prefer non-centred; with strong data prefer centred.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+inline double rinvgamma(double a, double b) { return 1.0 / R::rgamma(a, 1.0 / b); }
+
+// Centred Gibbs: theta | mu, tau  ->  mu | theta, tau  ->  tau | theta, mu
+// [[Rcpp::export]]
+NumericMatrix schools_centred(const NumericVector& y, const NumericVector& s,
+                              int n_iter, double A = 5) {
+  const int J = y.size();
+  NumericVector th = clone(y);
+  NumericMatrix out(n_iter, J + 2);
+  double mu = mean(y), t2 = 25, xi = 1;
+  for (int i = 0; i < n_iter; ++i) {
+    double ss = 0;
+    for (int j = 0; j < J; ++j) {
+      const double q = 1 / (s[j] * s[j]) + 1 / t2;
+      th[j] = R::rnorm((y[j] / (s[j] * s[j]) + mu / t2) / q, 1 / std::sqrt(q));
+    }
+    const double q = J / t2 + 1 / 400.0;
+    mu = R::rnorm(sum(th) / t2 / q, 1 / std::sqrt(q));
+    for (double v : th) ss += (v - mu) * (v - mu);
+    t2 = rinvgamma(0.5 * (J + 1), 0.5 * ss + 1 / xi);
+    xi = rinvgamma(1.0, 1 / (A * A) + 1 / t2);
+    out(i, 0) = mu;
+    out(i, 1) = std::sqrt(t2);
+    for (int j = 0; j < J; ++j) out(i, j + 2) = th[j];
+  }
+  return out;
+}
+
+// Marginal: log(tau) by Metropolis with mu and theta integrated out, then exact draws
+double log_marg(double lt, const NumericVector& y, const NumericVector& s, double A,
+                double* m, double* v) {
+  const double t2 = std::exp(2 * lt);
+  double q = 1 / 400.0, h = 0, lp = 0;
+  for (int j = 0; j < y.size(); ++j) {
+    const double w = 1 / (s[j] * s[j] + t2);
+    q += w;
+    h += w * y[j];
+    lp += 0.5 * std::log(w) - 0.5 * w * y[j] * y[j];
+  }
+  *m = h / q;
+  *v = 1 / q;
+  return lp + 0.5 * h * h / q - 0.5 * std::log(q) - std::log1p(t2 / (A * A)) +
+         lt;  // + lt: Jacobian
+}
+
+// [[Rcpp::export]]
+NumericMatrix schools_marginal(const NumericVector& y, const NumericVector& s,
+                               int n_iter, double A = 5) {
+  const int J = y.size();
+  NumericMatrix out(n_iter, J + 2);
+  double lt = 1, m, v, lp = log_marg(lt, y, s, A, &m, &v);
+  for (int i = 0; i < n_iter; ++i) {
+    double m2, v2;
+    const double prop = lt + 2.5 * R::norm_rand(),
+                 lq = log_marg(prop, y, s, A, &m2, &v2);
+    if (std::log(R::unif_rand()) < lq - lp) {
+      lt = prop;
+      lp = lq;
+      m = m2;
+      v = v2;
+    }
+    const double mu = R::rnorm(m, std::sqrt(v)), t2 = std::exp(2 * lt);
+    out(i, 0) = mu;
+    out(i, 1) = std::exp(lt);
+    for (int j = 0; j < J; ++j) {
+      const double B = s[j] * s[j] / (s[j] * s[j] + t2);
+      out(i, j + 2) = R::rnorm((1 - B) * y[j] + B * mu, std::sqrt(B * t2));
+    }
+  }
+  return out;
+}
+```
+
+```{r}
+y <- c(28, 8, -3, 7, -1, 1, 18, 12)
+s <- c(15, 10, 16, 11, 9, 11, 10, 18)
+set.seed(1)
+a <- schools_centred(y, s, 50000)
+b <- schools_marginal(y, s, 50000)
+rbind(
+  centred = c(
+    mean_mu = mean(a[, 1]),
+    mean_tau = mean(a[, 2]),
+    ess_tau = posterior::ess_bulk(a[, 2])
+  ),
+  marginal = c(mean(b[, 1]), mean(b[, 2]), posterior::ess_bulk(b[, 2]))
+) |>
+  round(2)
+```
+
+```{r}
+#| label: fig-funnel
+#| fig-cap: "Left: log τ against one school's effect. The narrow neck of this funnel is what traps samplers. Right: traces of log τ. The centred chain wanders; the marginal one does not."
+#| fig-height: 4
+#| code-fold: true
+k <- seq(1, 50000, 10)
+tr <- 1:1500
+(ggplot(data.frame(t = log(b[k, 2]), h = b[k, 3]), aes(h, t)) +
+  geom_point(alpha = .2, size = .8, colour = state_col[["1"]]) +
+  coord_cartesian(ylim = c(-4, 4), xlim = c(-25, 45)) +
+  labs(x = expression(theta[A]), y = expression(log(tau)))) +
+  (ggplot(
+    data.frame(
+      i = rep(tr, 2),
+      t = log(c(a[tr, 2], b[tr, 2])),
+      m = rep(c("Centred Gibbs", "Marginal"), each = 1500)
+    ),
+    aes(i, t)
+  ) +
+    geom_line(linewidth = .3, colour = state_col[["2"]]) +
+    facet_wrap(~m, ncol = 1) +
+    labs(x = "Iteration", y = expression(log(tau))))
+```
+
+## Results
+
+```{r}
+#| label: fig-schools
+#| fig-cap: "Raw estimates (blue squares) and partially pooled estimates (red circles) with 95% intervals. The dashed line is the posterior mean of μ."
+#| fig-height: 4.2
+#| code-fold: true
+th <- b[, 3:10]
+d <- data.frame(
+  sch = rep(LETTERS[1:8], 2),
+  m = c(y, colMeans(th)),
+  lo = c(y - 1.96 * s, apply(th, 2, quantile, .025)),
+  hi = c(y + 1.96 * s, apply(th, 2, quantile, .975)),
+  k = rep(c("Raw", "Partially pooled"), each = 8)
+)
+ggplot(d, aes(sch, m, colour = k, shape = k)) +
+  geom_hline(yintercept = mean(b[, 1]), linetype = 2, colour = muted) +
+  geom_linerange(
+    aes(ymin = lo, ymax = hi),
+    position = position_dodge(.5),
+    linewidth = 1
+  ) +
+  geom_point(position = position_dodge(.5), size = 3.4) +
+  scale_colour_manual(
+    values = c(Raw = state_col[["1"]], `Partially pooled` = state_col[["2"]]),
+    name = NULL
+  ) +
+  scale_shape_manual(values = c(Raw = 15, `Partially pooled` = 19), name = NULL) +
+  labs(x = "School", y = "Effect on score")
+c(prob_A_best = mean(max.col(th) == 1), prob_A_above_20 = mean(th[, 1] > 20)) |>
+  round(2)
+```
+
+School A drops from 28 to about `r round(mean(th[, 1]))`. We can also answer questions that a table of p-values cannot, such as the probability that A is the best school.
+
+## Priors for the spread
+
+Group-level variances are poorly identified with few groups, so the prior on $\tau$ matters [@gelman2006].
+
+| Prior | Verdict |
+|---|---|
+| $\operatorname{InvGamma}(0.001,0.001)$ on $\tau^2$ | Avoid. Not vague near zero, where it counts |
+| Uniform on $\tau$ | Fine with five or more groups |
+| Half-Cauchy or half-$t$, scale set from context | A good default |
+| Half-normal | Good when you know the scale |
+
+## When to use a hierarchy
+
+Whenever data come in groups that you regard as similar: patients in hospitals, pupils in classes, repeated measurements on people, many small areas on a map. The groups must be **exchangeable**: before seeing data, you have no reason to rank them. If you do have a reason, such as school size, add it as a predictor for $\mu$.
+
+::: {.callout-tip}
+## Exercises
+1. Set `A = 100`. How do the results change, and why so little?
+2. Drop schools until only three remain. Now how much does `A` matter?
+3. Several HMMs, one for each animal, could share a hyperprior on $\Gam$. Write down that model.
+:::
+
+## References
+
+::: {#refs}
+:::

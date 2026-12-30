@@ -1,0 +1,208 @@
+---
+title: "Diagnostics and workflow"
+subtitle: "MCMC always returns numbers. This chapter is about knowing whether to believe them."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Two separate questions
+
+1. **Did the sampler work?** Do the draws represent the posterior? This is about *computation*.
+2. **Is the model any good?** Does the posterior describe reality? This is about *statistics*.
+
+A perfect sampler can explore a useless model. Check both, in that order.
+
+{{< include ../assets/diagrams/_workflow.qmd >}}
+
+## Did the sampler work?
+
+### Look at the traces
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+// Metropolis on a standard normal, or on a two-mode mixture with modes at -3 and 3
+// [[Rcpp::export]]
+NumericMatrix demo_chains(int n, NumericVector start, double s, bool modes) {
+  auto lp = [&](double x) {
+    return modes ? std::log(std::exp(-0.5 * (x - 3) * (x - 3)) +
+                            std::exp(-0.5 * (x + 3) * (x + 3)))
+                 : -0.5 * x * x;
+  };
+  NumericMatrix out(n, start.size());
+  for (int c = 0; c < start.size(); ++c) {
+    double x = start[c];
+    for (int i = 0; i < n; ++i) {
+      const double y = x + s * R::norm_rand();
+      if (std::log(R::unif_rand()) < lp(y) - lp(x)) x = y;
+      out(i, c) = x;
+    }
+  }
+  return out;
+}
+```
+
+```{r}
+#| label: fig-traces
+#| fig-cap: "Four chains in four situations. Healthy: chains overlap and look like noise. Sticky: slow waves. Not converged: chains still travelling from their starting points. Stuck in modes: each chain looks fine alone, and together they disagree."
+#| fig-height: 5.6
+set.seed(2)
+st <- c(-9, -3, 3, 9)
+ch <- list(
+  Healthy = demo_chains(1000, st / 9, 2.4, FALSE),
+  Sticky = demo_chains(1000, st / 9, .15, FALSE),
+  `Not converged` = demo_chains(1000, st * 3, .12, FALSE),
+  `Stuck in modes` = demo_chains(1000, st / 3, .8, TRUE)
+)
+d <- do.call(
+  rbind,
+  lapply(names(ch), \(k) {
+    data.frame(
+      i = rep(1:1000, 4),
+      x = c(ch[[k]]),
+      c = factor(rep(1:4, each = 1000)),
+      k = factor(k, names(ch))
+    )
+  })
+)
+ggplot(d, aes(i, x, colour = c)) +
+  geom_line(linewidth = .35) +
+  facet_wrap(~k, scales = "free_y") +
+  scale_colour_manual(values = c(unname(state_col), "#1b6e4f"), guide = "none") +
+  labs(x = "Iteration", y = NULL)
+```
+
+The last panel is why you run several chains from **scattered** starting points. One chain can never tell you that it missed a mode.
+
+### $\widehat R$: do the chains agree?
+
+Compare the variance between chains, $B$, with the variance within them, $W$ [@gelmanrubin1992]. For $M$ chains of length $S$,
+
+$$
+\widehat R=\sqrt{\frac{\frac{S-1}{S}W+\frac1SB}{W}} .
+$$ {#eq-rhat}
+
+At convergence it approaches 1. The modern version splits each chain in half, to catch drift, and works on ranks, to handle heavy tails [@vehtari2021]. Require $\widehat R<1.01$.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// Split R-hat: one column per chain
+// [[Rcpp::export]]
+double split_rhat(const NumericMatrix& x) {
+  const int S = x.nrow() / 2, M = 2 * x.ncol();
+  NumericVector m(M), v(M);
+  for (int c = 0; c < M; ++c) {
+    const int offset = (c % 2) * S;
+    double s = 0, ss = 0;
+    for (int i = 0; i < S; ++i) s += x(offset + i, c / 2);
+    m[c] = s / S;
+    for (int i = 0; i < S; ++i) ss += std::pow(x(offset + i, c / 2) - m[c], 2);
+    v[c] = ss / (S - 1);
+  }
+  const double W = mean(v), B = S * var(m);
+  return std::sqrt(((S - 1.0) / S * W + B / S) / W);
+}
+```
+
+### Effective sample size: how much do we know?
+
+Aim for a bulk ESS of at least 400 in total for stable means, and more for tail quantiles. **Bulk ESS** concerns the centre; **tail ESS** concerns the 5% and 95% quantiles, and is often lower.
+
+```{r}
+data.frame(
+  split_rhat = sapply(ch, split_rhat),
+  rank_rhat = sapply(ch, posterior::rhat),
+  ess_bulk = sapply(ch, posterior::ess_bulk),
+  ess_tail = sapply(ch, posterior::ess_tail)
+) |>
+  round(2)
+```
+
+Only the first set of chains is usable. For it, 4,000 draws carry the information of roughly `r round(posterior::ess_bulk(ch$Healthy), -2)` independent ones.
+
+### What each symptom suggests
+
+| Symptom | Likely cause | Try |
+|---|---|---|
+| $\widehat R$ large, chains apart | Several modes, or too short | Longer runs, better starts, tempering |
+| $\widehat R$ fine, ESS small | Strong autocorrelation | Reparameterise, block updates, HMC |
+| Tail ESS much below bulk ESS | Heavy tails, a funnel | Non-centred form, tighter prior |
+| Divergences (HMC) | Sharp curvature | Smaller steps, reparameterise |
+| Traces flat for long stretches | Proposals rejected | Smaller proposal; more particles in PMMH |
+| Two traces swap levels | Label switching | [Relabel](../hmm/05-bayesian.qmd#label-switching) |
+
+## Is the code right?
+
+Convergence diagnostics cannot detect a bug. A wrong sampler converges beautifully to the wrong distribution. Use **simulation-based calibration** [@talts2018], shown with code in [Debugging and testing](../rcpp/09-debug-test.qmd#testing-a-sampler).
+
+## Is the model any good?
+
+### Posterior predictive checks
+
+If the model is reasonable, data simulated from it should resemble the real data. Draw $\theta$ from the posterior, simulate $y^{\text{rep}}$, and compare some feature $T$:
+
+$$
+p_B=\Prob\bigl\{T(y^{\text{rep}})\ge T(y)\mid y\bigr\}.
+$$
+
+Choose $T$ to probe what the model does *not* fit directly. For a Poisson model the mean will always look fine; the variance and the number of zeros will not.
+
+```{r}
+#| label: fig-ppc
+#| fig-cap: "Checks of a Poisson model on overdispersed counts. The mean passes, because the model fits it by construction. The number of zeros and the maximum expose the failure."
+#| fig-height: 3.6
+set.seed(4)
+y <- rnbinom(100, size = 1.2, mu = 4)
+lam <- rgamma(4000, 2 + sum(y), .5 + 100)
+rep_y <- matrix(rpois(4000 * 100, lam), 4000)
+T <- list(
+  Mean = rowMeans(rep_y),
+  `Number of zeros` = rowSums(rep_y == 0),
+  Maximum = apply(rep_y, 1, max)
+)
+obs <- c(mean(y), sum(y == 0), max(y))
+d <- data.frame(v = unlist(T), k = factor(rep(names(T), each = 4000), names(T)))
+ggplot(d, aes(v)) +
+  geom_histogram(
+    binwidth = \(v) if (diff(range(v)) < 4) 0.1 else 1,
+    fill = "#8fabd3",
+    colour = "white"
+  ) +
+  geom_vline(
+    data = data.frame(k = factor(names(T), names(T)), v = obs),
+    aes(xintercept = v),
+    colour = state_col[["2"]],
+    linewidth = 1.2
+  ) +
+  facet_wrap(~k, scales = "free") +
+  labs(x = NULL, y = "Replicated data sets")
+```
+
+The remedy is a richer model, here a negative binomial. A failed check tells you *where* the model is wrong, which is more useful than a verdict.
+
+## What to report
+
+1. The model, in equations, with every prior and its justification.
+2. The software, algorithm, number of chains, warm-up and draws.
+3. The largest $\widehat R$ and the smallest bulk and tail ESS. For HMC, the number of divergences.
+4. Posterior means or medians with intervals, rounded to the precision the MCSE supports.
+5. At least one posterior predictive check.
+6. How conclusions change under other reasonable priors.
+7. Code and data.
+
+::: {.callout-tip}
+## If you remember only three things
+Run four chains from scattered starts. Require $\widehat R<1.01$ and an ESS above 400. Simulate from your fitted model and look at the result.
+:::
+
+## References
+
+@gelman2020 describe the whole process, including the messy parts.
+
+::: {#refs}
+:::

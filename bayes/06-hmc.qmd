@@ -1,0 +1,231 @@
+---
+title: "HMC for logistic regression"
+subtitle: "A complete Hamiltonian Monte Carlo sampler in about sixty lines of C++, tested against a random walk as the dimension grows."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Recap of the idea
+
+HMC treats the negative log posterior as a landscape, gives the current point a random push, and follows the resulting trajectory. The [HMM chapter](../hmm/08-hmc.qmd) explains the physics. Here we apply it to a model everyone uses, and see why it wins in high dimension.
+
+```{=html}
+<div data-viz="sampler" data-mode="hmc"></div>
+```
+
+## The model and its gradient
+
+$$
+y_i\sim\text{Bernoulli}(p_i),\quad \operatorname{logit}p_i=\bx_i^\top\bbeta,\quad \bbeta\sim\N(\mathbf 0,s^2\mathbf I).
+$$
+
+$$
+\log p(\bbeta\mid\mathbf y)=\sum_i\bigl\{y_i\eta_i-\log(1+e^{\eta_i})\bigr\}-\frac{\|\bbeta\|^2}{2s^2}+c,\qquad \boldsymbol\eta=\mathbf X\bbeta .
+$$
+
+Since $\frac{d}{d\eta}\log(1+e^\eta)=\operatorname{logit}^{-1}(\eta)=p$, the gradient is residuals times predictors:
+
+$$
+\nabla\log p(\bbeta\mid\mathbf y)=\mathbf X^\top(\mathbf y-\mathbf p)-\bbeta/s^2 .
+$$ {#eq-grad}
+
+## The sampler
+
+The sampler is a template: it accepts any model that supplies `eval(q, grad)`, returning the log density and filling the gradient.
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+using namespace arma;
+
+struct Logistic {
+  const mat& X;
+  const vec& y;
+  double s2;
+  double eval(const vec& b, vec& g) const {
+    const vec eta = X * b;
+    const vec p = 1.0 / (1.0 + exp(-eta));
+    g = X.t() * (y - p) - b / s2;
+    // log(1 + exp(eta)) = max(eta, 0) + log1p(exp(-|eta|))
+    return dot(y, eta) - accu(clamp(eta, 0, datum::inf) + log1p(exp(-abs(eta)))) -
+           0.5 * dot(b, b) / s2;
+  }
+};
+
+template <typename Model>
+Rcpp::List hmc(const Model& model, vec q, int n_iter, int warmup, double path,
+               double target) {
+  const uword d = q.n_elem;
+  vec g(d), gn(d);
+  double lp = model.eval(q, g);
+  double eps = 0.1, h = 0, log_bar = 0, mu = std::log(10 * eps), acc = 0;
+  long grads = 0;
+  int div = 0;
+  mat out(n_iter, d);
+  for (int i = -warmup; i < n_iter; ++i) {
+    vec x = q, r = randn<vec>(d);
+    gn = g;
+    const double H0 = -lp + 0.5 * dot(r, r);
+    double l = lp;
+    const int L = std::min(
+        500, std::max(1, int(std::ceil(path * (0.5 + R::unif_rand()) / eps))));
+    for (int k = 0; k < L; ++k) {  // leapfrog
+      r += 0.5 * eps * gn;
+      x += eps * r;
+      l = model.eval(x, gn);
+      ++grads;
+      r += 0.5 * eps * gn;
+    }
+    const double dH = H0 - (-l + 0.5 * dot(r, r));
+    const double a = std::isfinite(dH) ? std::exp(std::min(0.0, dH)) : 0.0;
+    if (R::unif_rand() < a) {
+      q = x;
+      lp = l;
+      g = gn;
+    }
+    if (i < 0) {  // dual averaging
+      const double t = i + warmup + 1.0, w = 1 / (t + 10), k = std::pow(t, -0.75);
+      h = (1 - w) * h + w * (target - a);
+      const double le = mu - std::sqrt(t) / 0.05 * h;
+      log_bar = k * le + (1 - k) * log_bar;
+      eps = std::exp(i == -1 ? log_bar : le);
+    } else {
+      out.row(i) = q.t();
+      acc += a;
+      div += !(dH > -1000);
+    }
+  }
+  return Rcpp::List::create(Rcpp::_["draws"] = out, Rcpp::_["accept"] = acc / n_iter,
+                            Rcpp::_["eps"] = eps, Rcpp::_["gradients"] = double(grads),
+                            Rcpp::_["divergences"] = div);
+}
+
+// [[Rcpp::export]]
+Rcpp::List logit_hmc(const arma::mat& X, const arma::vec& y, int n_iter,
+                     int warmup = 500, double prior_sd = 2.5, double path = 2.0,
+                     double target = 0.8) {
+  // rescale predictors so that every posterior sd is roughly 1, then undo it
+  const vec sc = 1 / sqrt(0.25 * sum(square(X), 0).t() + 1 / (prior_sd * prior_sd));
+  mat Z = X;
+  Z.each_row() %= sc.t();
+  struct Scaled {
+    Logistic m;
+    const vec& sc;
+    double ps2;  // prior on the original scale
+    double eval(const vec& b, vec& g) const {
+      double l = m.eval(b, g);
+      const vec o = b % sc;
+      g += b / m.s2 - o % sc / ps2;
+      return l + 0.5 * dot(b, b) / m.s2 - 0.5 * dot(o, o) / ps2;
+    }
+  };
+  Rcpp::List f = hmc(Scaled{Logistic{Z, y, 1.0}, sc, prior_sd * prior_sd},
+                     zeros<vec>(X.n_cols), n_iter, warmup, path, target);
+  mat D = f["draws"];
+  D.each_row() %= sc.t();
+  f["draws"] = D;
+  return f;
+}
+
+// Random walk with proposal covariance proportional to C, for comparison
+// [[Rcpp::export]]
+arma::mat logit_rw(const arma::mat& X, const arma::vec& y, const arma::vec& start,
+                   const arma::mat& C, int n_iter, double prior_sd = 2.5) {
+  const mat L = chol(C, "lower") * (2.38 / std::sqrt(double(X.n_cols)));
+  Logistic m{X, y, prior_sd * prior_sd};
+  vec q = start, g(q.n_elem);
+  double lp = m.eval(q, g);
+  mat out(n_iter, q.n_elem);
+  for (int i = 0; i < n_iter; ++i) {
+    const vec x = q + L * randn<vec>(q.n_elem);
+    const double l = m.eval(x, g);
+    if (std::log(R::unif_rand()) < l - lp) {
+      q = x;
+      lp = l;
+    }
+    out.row(i) = q.t();
+  }
+  return out;
+}
+```
+
+## Check it
+
+```{r}
+d <- MASS::Pima.tr
+X <- cbind(1, scale(d[c("npreg", "glu", "bmi", "ped", "age")]))
+y <- as.numeric(d$type == "Yes")
+set.seed(1)
+f <- logit_hmc(X, y, 10000, prior_sd = 100)
+g <- summary(glm(y ~ X[, -1], family = binomial))$coefficients
+out <- data.frame(
+  hmc = colMeans(f$draws),
+  hmc_sd = apply(f$draws, 2, sd),
+  glm = g[, 1],
+  glm_se = g[, 2],
+  ess = apply(f$draws, 2, posterior::ess_bulk)
+)
+rownames(out) <- c("intercept", "npreg", "glu", "bmi", "ped", "age")
+round(out, 3)
+unlist(f[c("accept", "eps", "divergences")]) |> round(3)
+```
+
+Posterior means lie a little further from zero than the ML estimates because the posterior is skewed. The spread agrees with the standard errors.
+
+## The race
+
+Now increase the number of predictors. The random walk is given an unfair advantage: a proposal shaped by the true posterior covariance and scaled optimally. We charge both methods for each pass over the data, one for a density and two for a density with its gradient.
+
+```{r}
+#| label: fig-race
+#| fig-cap: "Effective draws per 1,000 passes over the data. The random walk decays like 1/d. HMC loses only about a factor of three while the dimension grows fifty-fold."
+#| fig-height: 3.9
+set.seed(7)
+race <- do.call(
+  rbind,
+  lapply(c(2, 5, 10, 25, 50, 100), function(p) {
+    N <- 1000
+    X <- matrix(rnorm(N * p), N)
+    y <- rbinom(N, 1, plogis(X %*% rnorm(p, 0, 1 / sqrt(p))))
+    h <- logit_hmc(X, y, 3000)
+    C <- cov(h$draws)
+    r <- logit_rw(X, y, colMeans(h$draws), C, 60000)
+    e <- \(D) median(apply(D[, 1:min(p, 10), drop = FALSE], 2, posterior::ess_mean))
+    data.frame(
+      p,
+      m = c("HMC", "Random walk"),
+      v = 1000 * c(e(h$draws) / (2 * h$gradients * 3000 / 3500), e(r) / 60000)
+    )
+  })
+)
+ggplot(race, aes(p, v, colour = m)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 3) +
+  scale_x_log10(breaks = c(2, 5, 10, 25, 50, 100)) +
+  scale_y_log10() +
+  scale_colour_manual(values = unname(state_col[c(2, 1)]), name = NULL) +
+  labs(x = "Number of parameters", y = "ESS per 1,000 passes")
+```
+
+Theory predicts this. The cost of an independent draw grows like $d$ for a random walk and like $d^{1/4}$ for HMC [@neal2011].
+
+## When to write your own
+
+Almost never, for ordinary models: Stan is faster to write and better tuned. Write your own when the likelihood has special structure that Stan cannot exploit, when you need it inside a larger C++ program, or, as here, to understand it.
+
+| Symptom | Meaning | Remedy |
+|---|---|---|
+| Divergences | Curvature too sharp for the step size | Raise `target`, reparameterise |
+| Low acceptance after tuning | Wrong gradient, or a badly scaled target | Check the gradient numerically; rescale |
+| High autocorrelation | Paths too short | Increase `path` |
+| Slow, with many steps per draw | Parameters on very different scales | Adapt the mass matrix |
+
+## References
+
+@neal2011 and @betancourt2017 are the two best introductions. @hoffman2014 introduced NUTS.
+
+::: {#refs}
+:::

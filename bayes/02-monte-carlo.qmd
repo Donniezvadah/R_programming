@@ -1,0 +1,170 @@
+---
+title: "Monte Carlo"
+subtitle: "Replace integrals with averages of random draws. Simple, general, and the foundation of everything after it."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The idea
+
+Nearly every Bayesian answer is an expectation: a mean, a probability, a prediction. If we can draw $\theta_1,\dots,\theta_S$ from the posterior, then
+
+$$
+\E\{h(\theta)\mid y\}=\int h(\theta)\,p(\theta\mid y)\,d\theta\;\approx\;\frac1S\sum_{s=1}^Sh(\theta_s).
+$$ {#eq-mc}
+
+The law of large numbers says this converges, and the central limit theorem says how fast. The error is about
+
+$$
+\text{MCSE}=\frac{\operatorname{sd}\{h(\theta)\}}{\sqrt S}.
+$$ {#eq-mcse}
+
+```{=html}
+<div data-viz="pi"></div>
+```
+
+Two consequences. To halve the error you need four times as many draws. And the dimension of $\theta$ does not appear in the formula at all, which is why Monte Carlo wins where grids fail.
+
+## First, the grid
+
+For one or two parameters, just evaluate the posterior on a grid and normalise.
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// Normal data, unknown mean and sd; flat prior on mu, 1/sigma prior on sigma
+// [[Rcpp::export]]
+NumericMatrix grid_posterior(const NumericVector& y, const NumericVector& mu,
+                             const NumericVector& sigma) {
+  const double n = y.size(), ybar = mean(y), ss = sum(pow(y - ybar, 2));
+  NumericMatrix lp(mu.size(), sigma.size());
+  double top = R_NegInf;
+  for (int j = 0; j < sigma.size(); ++j)
+    for (int i = 0; i < mu.size(); ++i) {
+      const double r = ss + n * (mu[i] - ybar) * (mu[i] - ybar);
+      lp(i, j) = -(n + 1) * std::log(sigma[j]) - r / (2 * sigma[j] * sigma[j]);
+      top = std::max(top, lp(i, j));
+    }
+  double total = 0;
+  for (double& v : lp) {
+    v = std::exp(v - top);
+    total += v;
+  }
+  for (double& v : lp) v /= total;
+  return lp;
+}
+```
+
+```{r}
+#| label: fig-grid
+#| fig-cap: "A two-parameter posterior on a 150 by 150 grid."
+#| fig-height: 4.4
+#| fig-width: 7
+#| out-width: "80%"
+set.seed(3)
+y <- rnorm(15, 10, 3)
+mu <- seq(6, 14, length = 150)
+s <- seq(1.4, 6, length = 150)
+d <- expand.grid(mu = mu, s = s)
+d$p <- c(grid_posterior(y, mu, s))
+ggplot(d, aes(mu, s, fill = p)) +
+  geom_raster(interpolate = TRUE) +
+  scale_fill_gradient(low = "white", high = "#2456a6", guide = "none") +
+  geom_contour(aes(z = p), colour = "white", alpha = .5) +
+  coord_cartesian(expand = FALSE) +
+  labs(x = expression(mu), y = expression(sigma))
+```
+
+**The curse of dimensionality.** With 100 points per axis, 2 parameters need $10^4$ evaluations and 10 parameters need $10^{20}$. Grids are finished beyond three or four dimensions.
+
+## Drawing from a distribution
+
+**Inverse transform.** If $U\sim\text{Uniform}(0,1)$ then $F^{-1}(U)$ has distribution function $F$. For an exponential, $-\log(U)/\lambda$.
+
+**Rejection sampling.** Find an easy density $g$ and constant $M$ with $f(x)\le Mg(x)$. Draw $x\sim g$ and accept with probability $f(x)/\{Mg(x)\}$. It is exact, but the acceptance rate is $1/M$, which collapses as the dimension grows.
+
+## Importance sampling
+
+Suppose you cannot sample from the target $f$, but you can sample from some $g$. Sample from $g$ and correct with weights:
+
+$$
+\E_f\{h(\theta)\}=\int h(\theta)\frac{f(\theta)}{g(\theta)}g(\theta)\,d\theta\;\approx\;\frac{\sum_sw_sh(\theta_s)}{\sum_sw_s},\qquad w_s=\frac{f(\theta_s)}{g(\theta_s)}.
+$$ {#eq-is}
+
+Dividing by the sum of weights means $f$ may be unnormalised. The danger is a few huge weights dominating. The **effective sample size** measures it:
+
+$$
+\text{ESS}=\frac{(\sum_sw_s)^2}{\sum_sw_s^2}.
+$$ {#eq-ess-is}
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// Target: Student t with 4 df. Proposal: normal or t, with chosen scale.
+// [[Rcpp::export]]
+List importance(int n, double scale, double df) {
+  NumericVector x(n), lw(n);
+  for (int i = 0; i < n; ++i) {
+    const double z = df > 0 ? R::rt(df) : R::norm_rand();
+    x[i] = scale * z;
+    const double lg = (df > 0 ? R::dt(z, df, true) : R::dnorm(z, 0, 1, true)) -
+                      std::log(scale);
+    lw[i] = R::dt(x[i], 4, true) - lg;
+  }
+  NumericVector w = exp(lw - max(lw));
+  w = w / sum(w);
+  const double ess = 1.0 / sum(w * w), m2 = sum(w * x * x);
+  return List::create(_["x"] = x, _["w"] = w, _["ess"] = ess, _["second_moment"] = m2);
+}
+```
+
+```{r}
+#| label: fig-is
+#| fig-cap: "The largest normalised weights from two proposals for the same heavy-tailed target. With light normal tails, a few draws carry far too much of the total."
+#| fig-height: 3.5
+set.seed(4)
+bad <- importance(10000, 0.8, 0)
+good <- importance(10000, 1.2, 3)
+rbind(
+  normal = c(ess = bad$ess, E_x2 = bad$second_moment),
+  student = c(good$ess, good$second_moment),
+  truth = c(NA, 2)
+) |>
+  round(2)
+d <- data.frame(
+  r = rep(1:40, 2),
+  w = c(sort(bad$w, TRUE)[1:40], sort(good$w, TRUE)[1:40]),
+  k = rep(c("Light-tailed proposal", "Heavy-tailed proposal"), each = 40)
+)
+ggplot(d, aes(r, w)) +
+  geom_col(fill = state_col[["1"]], width = .75) +
+  facet_wrap(~k) +
+  labs(x = "Rank of the draw", y = "Share of total weight")
+```
+
+::: {.callout-important}
+## The rule
+The proposal must have **heavier tails** than the target. If $g$ is lighter, the weights can have infinite variance. The estimate then looks stable, until one draw ruins it.
+:::
+
+Importance sampling returns in [particle filters](../hmm/10-particle.qmd), leave-one-out cross-validation and bridge sampling ([Chapter 8](08-comparison.qmd)).
+
+## Reporting Monte Carlo error
+
+Always know how many digits are real. If the MCSE is 0.02, writing 1.2374 is misleading: write 1.24. A useful target is an MCSE below 5% of the posterior standard deviation, which needs about 400 independent draws.
+
+## Why we need more
+
+Independent draws from the posterior are available only for conjugate models. Importance sampling fails in high dimension, because no simple proposal resembles the target. The next chapter gives up independence, and gains almost everything.
+
+## References
+
+@robertcasella2004 covers this material thoroughly.
+
+::: {#refs}
+:::

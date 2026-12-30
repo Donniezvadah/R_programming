@@ -1,0 +1,223 @@
+---
+title: "Mixture models"
+subtitle: "Data from several hidden groups. A mixture is an HMM without memory, and the last step before the real thing."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## The model
+
+Each observation comes from one of $K$ groups. We do not see which.
+
+$$
+z_i\sim\text{Categorical}(\omega_1,\dots,\omega_K),\qquad y_i\mid z_i=k\sim\N(\mu_k,\sigma_k^2).
+$$ {#eq-mix}
+
+Summing out the hidden label gives the **mixture density**
+
+$$
+p(y_i\mid\bth)=\sum_{k=1}^K\omega_k\,\N(y_i\mid\mu_k,\sigma_k^2).
+$$
+
+### Simulating one
+
+This tidies up the script `mixture_normal.R` in the course repository: 30% of draws from $\N(0,1)$ and 70% from $\N(2,1)$.
+
+```{r}
+#| label: fig-sim
+#| fig-cap: "One thousand draws from a two-component mixture, with the true density and its weighted components."
+#| fig-height: 3.7
+set.seed(1)
+omega <- 0.3
+m <- 2
+z <- rbinom(1000, 1, 1 - omega) # 0: first group, 1: second group
+y <- rnorm(1000, mean = m * z)
+g <- seq(-4, 6, .02)
+comp <- data.frame(
+  g,
+  d = c(omega * dnorm(g), (1 - omega) * dnorm(g, m)),
+  k = factor(rep(1:2, each = length(g)))
+)
+ggplot(data.frame(y), aes(y)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 45, fill = "#d5dee8") +
+  geom_line(data = comp, aes(g, d, colour = k), linewidth = 1) +
+  geom_line(
+    data = data.frame(g, d = tapply(comp$d, comp$g, sum)),
+    aes(g, d),
+    linewidth = 1.2
+  ) +
+  scale_colour_manual(values = state_col, name = "Component") +
+  labs(x = "y", y = "Density")
+```
+
+The two components overlap so much that the mixture has a single hump. No histogram would tell you there are two groups.
+
+## Mixture or HMM?
+
+| | Mixture | HMM |
+|---|---|---|
+| Hidden labels | Independent | A Markov chain |
+| Label probabilities | $\omega_k$, always the same | $\gamma_{z_{t-1}k}$, depend on the previous label |
+| Drawing labels | One at a time | All together, by [FFBS](../hmm/07-gibbs.qmd) |
+| Order of the data | Irrelevant | Essential |
+
+If every row of $\Gam$ equals $(\omega_1,\dots,\omega_K)$, the HMM *is* the mixture.
+
+## The Gibbs sampler
+
+Priors: $\boldsymbol\omega\sim\Dir(\alpha,\dots,\alpha)$, $\mu_k\sim\N(m_0,s_0^2)$, $\sigma_k^2\sim\operatorname{InvGamma}(a,b)$. Let $n_k$ be the number of points in group $k$.
+
+$$
+\begin{aligned}
+\Prob(z_i=k\mid\cdot)&\propto\omega_k\,\N(y_i\mid\mu_k,\sigma_k^2),\\
+\boldsymbol\omega\mid\cdot&\sim\Dir(\alpha+n_1,\dots,\alpha+n_K),\\
+\mu_k\mid\cdot&\sim\N\!\left(\frac{m_0/s_0^2+\sum_{i:z_i=k}y_i/\sigma_k^2}{1/s_0^2+n_k/\sigma_k^2},\;\frac1{1/s_0^2+n_k/\sigma_k^2}\right),\\
+\sigma_k^2\mid\cdot&\sim\operatorname{InvGamma}\Bigl(a+\tfrac{n_k}2,\;b+\tfrac12\sum_{i:z_i=k}(y_i-\mu_k)^2\Bigr).
+\end{aligned}
+$$ {#eq-mix-gibbs}
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+List mixture_gibbs(const NumericVector& y, int K, int n_iter, int warmup,
+                   double alpha = 1, double s0 = 0, double a = 2.5, double b = 0) {
+  const int n = y.size();
+  const double m0 = mean(y), v = var(y);
+  if (s0 <= 0) s0 = 2 * std::sqrt(v);  // weak, scaled to the data
+  if (b <= 0) b = 0.5 * v;
+  NumericVector w(K, 1.0 / K), mu(K), s2(K, v), p(K);
+  IntegerVector z(n);
+  for (int k = 0; k < K; ++k)
+    mu[k] = y[static_cast<int>(R::unif_rand() * n)];  // start at random points
+  NumericMatrix W(n_iter, K), M(n_iter, K), S(n_iter, K), prob(n, K);
+  NumericVector ll(n_iter);
+
+  for (int it = -warmup; it < n_iter; ++it) {
+    if ((it & 255) == 0) checkUserInterrupt();
+    std::vector<double> cnt(K, 0.0), sum(K, 0.0), ss(K, 0.0);
+    double loglik = 0;
+    for (int i = 0; i < n; ++i) {  // 1. labels
+      double top = R_NegInf, tot = 0;
+      for (int k = 0; k < K; ++k) {
+        p[k] = std::log(w[k]) - 0.5 * std::log(s2[k]) -
+               0.5 * (y[i] - mu[k]) * (y[i] - mu[k]) / s2[k];
+        top = std::max(top, p[k]);
+      }
+      for (int k = 0; k < K; ++k) tot += p[k] = std::exp(p[k] - top);
+      loglik += top + std::log(tot) - 0.918938533204673;
+      double u = R::unif_rand() * tot;
+      int k = 0;
+      while (k < K - 1 && (u -= p[k]) > 0) ++k;
+      z[i] = k;
+      cnt[k] += 1;
+      sum[k] += y[i];
+      if (it >= 0) prob(i, k) += 1.0 / n_iter;
+    }
+    double tw = 0;
+    for (int k = 0; k < K; ++k) {  // 2. means and weights
+      const double q = 1 / (s0 * s0) + cnt[k] / s2[k];
+      mu[k] = R::rnorm((m0 / (s0 * s0) + sum[k] / s2[k]) / q, 1 / std::sqrt(q));
+      tw += w[k] = R::rgamma(alpha + cnt[k], 1.0);
+    }
+    for (int k = 0; k < K; ++k) w[k] /= tw;
+    for (int i = 0; i < n; ++i) ss[z[i]] += (y[i] - mu[z[i]]) * (y[i] - mu[z[i]]);
+    for (int k = 0; k < K; ++k)
+      s2[k] = 1 / R::rgamma(a + 0.5 * cnt[k], 1 / (b + 0.5 * ss[k]));  // 3. variances
+    if (it >= 0) {
+      ll[it] = loglik;
+      for (int k = 0; k < K; ++k) {
+        W(it, k) = w[k];
+        M(it, k) = mu[k];
+        S(it, k) = std::sqrt(s2[k]);
+      }
+    }
+  }
+  return List::create(_["w"] = W, _["mu"] = M, _["sigma"] = S, _["prob"] = prob,
+                      _["loglik"] = ll);
+}
+```
+
+## A real example: the galaxies
+
+The velocities of 82 galaxies are a classic test. Clusters in velocity suggest structure in the universe.
+
+```{r}
+#| label: fig-galaxies
+#| fig-cap: "Galaxy velocities with the posterior mean density for four components and a 95% band. The density does not depend on the labels, so label switching cannot harm it."
+#| fig-height: 4
+y <- MASS::galaxies / 1000
+set.seed(2)
+f <- mixture_gibbs(y, 4, 20000, 5000, b = 1)
+g <- seq(5, 38, .1)
+k <- seq(1, 20000, 20)
+D <- sapply(k, \(s) {
+  colSums(f$w[s, ] * t(outer(g, 1:4, \(v, j) dnorm(v, f$mu[s, j], f$sigma[s, j]))))
+})
+d <- data.frame(
+  g,
+  m = rowMeans(D),
+  lo = apply(D, 1, quantile, .025),
+  hi = apply(D, 1, quantile, .975)
+)
+ggplot(d, aes(g)) +
+  geom_histogram(
+    data = data.frame(y),
+    aes(y, after_stat(density)),
+    bins = 40,
+    fill = "#d5dee8"
+  ) +
+  geom_ribbon(aes(ymin = lo, ymax = hi), fill = state_col[["1"]], alpha = .2) +
+  geom_line(aes(y = m), colour = state_col[["1"]], linewidth = 1.1) +
+  labs(x = "Velocity, 1,000 km/s", y = "Density")
+```
+
+## Label switching, for real
+
+```{r}
+#| label: fig-switch
+#| fig-cap: "Traces of the component means for the galaxy data. The components trade names during the run. Averages of each colour would mean nothing."
+#| fig-height: 3.9
+i <- seq(1, 20000, 10)
+d <- data.frame(i = rep(i, 4), m = c(f$mu[i, ]), k = factor(rep(1:4, each = length(i))))
+ggplot(d, aes(i, m, colour = k)) +
+  geom_point(size = .45, alpha = .7) +
+  scale_colour_manual(values = c(state_col, `4` = "#1b6e4f"), guide = "none") +
+  labs(x = "Iteration", y = expression(mu[k]))
+```
+
+The remedies are those of the [Bayesian HMM chapter](../hmm/05-bayesian.qmd#label-switching): report label-free quantities such as the density above, relabel by order, or use a loss-based method [@stephens2000]. One useful label-free summary is the probability that two observations belong to the same group.
+
+## How many components?
+
+Options, in order of effort:
+
+1. **Overfit on purpose.** Set $K$ generously and use a small Dirichlet parameter such as $\alpha=0.05$. Superfluous components empty out. Count the occupied ones.
+2. **Compare** values of $K$ by marginal likelihood or LOO ([Chapter 8](08-comparison.qmd)).
+3. **Let $K$ vary** with reversible jump [@green1995] or a Dirichlet process [@teh2006].
+
+```{r}
+set.seed(3)
+s <- mixture_gibbs(y, 10, 20000, 5000, alpha = 0.05, b = 1)
+round(prop.table(table(components_above_2_percent = rowSums(s$w > 0.02))), 3)
+```
+
+::: {.callout-warning}
+## Clusters are not always real
+A skewed population needs several normal components to describe it, even if there is only one group. The number of components in a good density fit is not the number of groups in the world.
+:::
+
+## Where next
+
+Add memory to the labels and you have a [hidden Markov model](../hmm/01-foundations.qmd). In the code above, replace step 1 with FFBS and the weights with a transition matrix. You already understand everything else.
+
+## References
+
+@fruhwirth2006 treats mixtures and HMMs together in one volume.
+
+::: {#refs}
+:::

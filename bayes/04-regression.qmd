@@ -1,0 +1,236 @@
+---
+title: "Bayesian regression"
+subtitle: "Derive the Gibbs sampler for linear regression, then extend it to binary data and to variable selection by adding hidden variables."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Linear regression
+
+$$
+\mathbf y\mid\bbeta,\sigma^2\sim\N(\mathbf X\bbeta,\sigma^2\mathbf I),\qquad \bbeta\sim\N(\mathbf b_0,\mathbf B_0),\qquad \sigma^2\sim\operatorname{InvGamma}(a,b).
+$$
+
+### Deriving the full conditionals
+
+**For $\bbeta$.** Keep only the terms of the log joint density that involve $\bbeta$:
+
+$$
+\begin{aligned}
+&-\frac{1}{2\sigma^2}(\mathbf y-\mathbf X\bbeta)^\top(\mathbf y-\mathbf X\bbeta)-\frac12(\bbeta-\mathbf b_0)^\top\mathbf B_0^{-1}(\bbeta-\mathbf b_0)\\
+&\qquad=-\tfrac12\bbeta^\top\mathbf Q\bbeta+\bbeta^\top\mathbf h+c,
+\end{aligned}
+$$
+
+with
+
+$$
+\mathbf Q=\frac{\mathbf X^\top\mathbf X}{\sigma^2}+\mathbf B_0^{-1},\qquad \mathbf h=\frac{\mathbf X^\top\mathbf y}{\sigma^2}+\mathbf B_0^{-1}\mathbf b_0 .
+$$ {#eq-canonical}
+
+A log density of the form $-\frac12\bbeta^\top\mathbf Q\bbeta+\bbeta^\top\mathbf h$ is normal with mean $\mathbf Q^{-1}\mathbf h$ and covariance $\mathbf Q^{-1}$. Here it is again: precisions add.
+
+**For $\sigma^2$.** Collect the powers of $\sigma^2$ and the exponents:
+
+$$
+(\sigma^2)^{-n/2}e^{-\|\mathbf y-\mathbf X\bbeta\|^2/2\sigma^2}\cdot(\sigma^2)^{-a-1}e^{-b/\sigma^2}
+\;\Longrightarrow\;\sigma^2\mid\cdot\sim\operatorname{InvGamma}\Bigl(a+\frac n2,\;b+\frac12\|\mathbf y-\mathbf X\bbeta\|^2\Bigr).
+$$
+
+The C++ is in [Linear algebra with RcppArmadillo](../rcpp/06-armadillo.qmd#bayesian-linear-regression), and as an [installable package](../rcpp/10-packages.qmd).
+
+### Ridge and lasso are priors
+
+Maximise the posterior in place of sampling it, and familiar methods appear.
+
+| Prior on $\beta_j$ | Posterior mode |
+|---|---|
+| Flat | Least squares |
+| $\N(0,\tau^2)$ | Ridge, with penalty $\sigma^2/\tau^2$ |
+| Laplace$(0,s)$ | Lasso, with penalty $2\sigma^2/s$ |
+
+## Binary data: probit regression with hidden variables
+
+Let $y_i\in\{0,1\}$ with $\Prob(y_i=1)=\Phi(\bx_i^\top\bbeta)$. No conjugate prior exists. @albertchib1993 found a way round. Imagine a hidden continuous score
+
+$$
+z_i=\bx_i^\top\bbeta+\varepsilon_i,\quad\varepsilon_i\sim\N(0,1),\qquad y_i=\ind{z_i>0}.
+$$ {#eq-latent}
+
+Integrating out $z_i$ returns the probit model. But *given* the $z_i$, this is linear regression with known variance, and *given* $\bbeta$, each $z_i$ is a truncated normal. Both are easy to sample. This is data augmentation, the same trick that makes the [HMM Gibbs sampler](../hmm/07-gibbs.qmd) work.
+
+$$
+\begin{aligned}
+z_i\mid\bbeta,y_i&\sim\begin{cases}\N(\bx_i^\top\bbeta,1)\text{ truncated to }(0,\infty)&y_i=1\\\N(\bx_i^\top\bbeta,1)\text{ truncated to }(-\infty,0]&y_i=0,\end{cases}\\
+\bbeta\mid\mathbf z&\sim\N(\mathbf Q^{-1}\mathbf X^\top\mathbf z,\mathbf Q^{-1}),
+\end{aligned}
+$$
+
+where $\mathbf Q=\mathbf X^\top\mathbf X+\mathbf B_0^{-1}$ never changes, so we factorise it once.
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+using namespace arma;
+
+// N(mu, 1) restricted to (0, Inf) by inverting the distribution function.
+// Working with the upper tail on the log scale keeps this accurate for mu << 0.
+inline double rnorm_pos(double mu) {
+  const double log_tail = R::pnorm(0.0, mu, 1.0, 0, 1);  // log P(Z > 0)
+  return R::qnorm(std::log(R::unif_rand()) + log_tail, mu, 1.0, 0, 1);
+}
+
+// [[Rcpp::export]]
+Rcpp::List probit_gibbs(const arma::mat& X, const arma::ivec& y, int n_iter, int warmup,
+                        double prior_sd) {
+  const uword n = X.n_rows, p = X.n_cols;
+  const mat U = chol(X.t() * X +
+                     eye(p, p) / (prior_sd * prior_sd));  // constant: factor once
+  const mat Xt = X.t();
+  vec beta(p, fill::zeros), z(n), eta(n);
+  mat out(n_iter, p);
+  for (int it = -warmup; it < n_iter; ++it) {
+    eta = X * beta;
+    for (uword i = 0; i < n; ++i)
+      z[i] = y[i] == 1 ? rnorm_pos(eta[i]) : -rnorm_pos(-eta[i]);
+    const vec w = solve(trimatl(U.t()), Xt * z);
+    beta = solve(trimatu(U), w + randn<vec>(p));
+    if (it >= 0) out.row(it) = beta.t();
+  }
+  return Rcpp::List::create(Rcpp::_["beta"] = out);
+}
+```
+
+```{r}
+d <- transform(MASS::Pima.tr, y = as.integer(type == "Yes"))
+v <- c("npreg", "glu", "bmi", "ped", "age")
+X <- cbind(1, scale(d[v]))
+set.seed(1)
+time <- system.time(b <- probit_gibbs(X, d$y, 20000, 1000, 2.5)$beta)[["elapsed"]]
+colnames(b) <- c("intercept", v)
+g <- summary(glm(d$y ~ X[, -1], family = binomial("probit")))$coefficients
+data.frame(
+  post_mean = colMeans(b),
+  post_sd = apply(b, 2, sd),
+  glm = g[, 1],
+  glm_se = g[, 2],
+  ess = apply(b, 2, posterior::ess_bulk)
+) |>
+  round(3)
+```
+
+```{r}
+#| label: fig-probit
+#| fig-cap: "Risk factors for diabetes in 200 Pima women: posterior means with 50% and 95% intervals. Predictors are standardised, so sizes are comparable."
+#| fig-height: 3.6
+#| code-fold: true
+q <- data.frame(
+  v = factor(v, v[order(colMeans(b)[-1])]),
+  t(apply(b[, -1], 2, quantile, c(.025, .25, .5, .75, .975)))
+)
+names(q)[2:6] <- c("a", "b", "m", "c", "d")
+ggplot(q, aes(m, v)) +
+  geom_vline(xintercept = 0, linetype = 2, colour = muted) +
+  geom_linerange(aes(xmin = a, xmax = d), colour = state_col[["1"]], linewidth = 1) +
+  geom_linerange(aes(xmin = b, xmax = c), colour = state_col[["1"]], linewidth = 3) +
+  geom_point(size = 4, colour = state_col[["2"]]) +
+  scale_y_discrete(
+    labels = c(
+      npreg = "Pregnancies",
+      glu = "Glucose",
+      bmi = "Body mass index",
+      ped = "Pedigree",
+      age = "Age"
+    )
+  ) +
+  labs(x = "Probit coefficient", y = NULL)
+```
+
+## Variable selection with spike and slab
+
+Which predictors matter? Give each coefficient an on–off switch $s_j$:
+
+$$
+\beta_j\mid s_j\sim s_j\,\N(0,\kappa^2)+(1-s_j)\,\delta_0,\qquad s_j\sim\text{Bernoulli}(\omega).
+$$
+
+For orthogonal or weakly correlated designs we can update one coefficient at a time. Let $\mathbf r_j$ be the residual with predictor $j$ left out, $q_j=\mathbf x_j^\top\mathbf x_j/\sigma^2+1/\kappa^2$ and $m_j=\mathbf x_j^\top\mathbf r_j/(\sigma^2q_j)$. Integrating $\beta_j$ out gives the odds that it is on:
+
+$$
+\frac{\Prob(s_j=1\mid\cdot)}{\Prob(s_j=0\mid\cdot)}=\frac{\omega}{1-\omega}\cdot\frac{1}{\kappa\sqrt{q_j}}\exp\Bigl(\tfrac12q_jm_j^2\Bigr).
+$$ {#eq-ssvs}
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+using namespace arma;
+
+// X and y are centred, so there is no intercept
+// [[Rcpp::export]]
+Rcpp::List spike_slab(const arma::mat& X, const arma::vec& y, int n_iter, int warmup,
+                      double kappa, double omega) {
+  const uword n = X.n_rows, p = X.n_cols;
+  vec beta(p, fill::zeros), incl(p, fill::zeros), bsum(p, fill::zeros), r = y;
+  const rowvec xx = sum(square(X), 0);
+  double s2 = var(y);
+  for (int it = -warmup; it < n_iter; ++it) {
+    for (uword j = 0; j < p; ++j) {
+      if (beta[j] != 0) r += X.col(j) * beta[j];  // take predictor j out
+      const double q = xx[j] / s2 + 1 / (kappa * kappa),
+                   m = dot(X.col(j), r) / (s2 * q);
+      const double lo = std::log(omega / (1 - omega)) - std::log(kappa) -
+                        0.5 * std::log(q) + 0.5 * q * m * m;
+      const bool on = R::unif_rand() < 1 / (1 + std::exp(-lo));
+      beta[j] = on ? m + R::norm_rand() / std::sqrt(q) : 0.0;
+      if (on) r -= X.col(j) * beta[j];  // and put it back
+      if (it >= 0) {
+        incl[j] += on;
+        bsum[j] += beta[j];
+      }
+    }
+    s2 = 1 / R::rgamma(2 + 0.5 * n, 1 / (1 + 0.5 * dot(r, r)));
+  }
+  return Rcpp::List::create(Rcpp::_["inclusion"] = incl / n_iter,
+                            Rcpp::_["mean"] = bsum / n_iter);
+}
+```
+
+```{r}
+#| label: fig-ssvs
+#| fig-cap: "Posterior inclusion probabilities for 50 predictors, of which five truly matter (red)."
+#| fig-height: 3.3
+set.seed(5)
+n <- 100
+p <- 50
+X <- scale(matrix(rnorm(n * p), n))
+beta <- numeric(p)
+beta[c(3, 11, 24, 38, 45)] <- c(1, -0.8, 0.6, 0.9, -0.5)
+y <- drop(X %*% beta + rnorm(n))
+f <- spike_slab(X, y - mean(y), 20000, 2000, 1, 0.1)
+ggplot(data.frame(j = 1:p, pr = f$inclusion, t = beta != 0), aes(j, pr, fill = t)) +
+  geom_col(width = .75, show.legend = FALSE) +
+  scale_fill_manual(values = c("#8fabd3", state_col[["2"]])) +
+  labs(x = "Predictor", y = "Pr(included | data)")
+```
+
+Inclusion probabilities say more than a list of "significant" variables: they show how sure we are about each one.
+
+::: {.callout-tip}
+## Exercises
+1. Extend `gibbs_lm` to a $t$ likelihood by giving each observation a hidden scale $w_i\sim\Ga(\nu/2,\nu/2)$. What is its full conditional?
+2. In the probit sampler, how does ESS change as the classes become unbalanced?
+
+<details><summary>Answer to 1</summary>
+
+$w_i\mid\cdot\sim\Ga\bigl(\frac{\nu+1}2,\;\frac{\nu}{2}+\frac{(y_i-\bx_i^\top\bbeta)^2}{2\sigma^2}\bigr)$. Outliers get small weights automatically.
+
+</details>
+:::
+
+## References
+
+::: {#refs}
+:::

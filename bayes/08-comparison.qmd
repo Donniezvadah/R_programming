@@ -1,0 +1,234 @@
+---
+title: "Comparing models"
+subtitle: "Which model explains the data best, and which predicts best? These are different questions with different tools."
+---
+
+```{r}
+#| include: false
+source("_setup.R")
+```
+
+## Two questions
+
+| Question | Tool | Prior sensitivity |
+|---|---|---|
+| Which model most probably generated these data? | Bayes factors, marginal likelihood | High |
+| Which model will predict new data best? | Leave-one-out cross-validation, WAIC | Low |
+
+## Bayes factors
+
+Bayes' theorem applies to models as well as parameters:
+
+$$
+\begin{aligned}
+\underbrace{\frac{\Prob(M_1\mid y)}{\Prob(M_0\mid y)}}_{\text{posterior odds}}
+&=\underbrace{\frac{p(y\mid M_1)}{p(y\mid M_0)}}_{\text{Bayes factor }B_{10}}\times\underbrace{\frac{\Prob(M_1)}{\Prob(M_0)}}_{\text{prior odds}},\\[.5em]
+p(y\mid M)&=\int p(y\mid\theta,M)\,\pi(\theta\mid M)\,d\theta .
+\end{aligned}
+$$ {#eq-bf}
+
+The marginal likelihood averages the likelihood over the *prior*. A flexible model spreads its bets over many possible data sets, so it gives less probability to each. Complexity is penalised automatically.
+
+| $B_{10}$ | Evidence for $M_1$ [@kassraftery1995] |
+|---|---|
+| 1 to 3 | Barely worth mentioning |
+| 3 to 20 | Positive |
+| 20 to 150 | Strong |
+| Over 150 | Very strong |
+
+### The catch: vague priors
+
+Test $H_0\colon\mu=0$ against $H_1\colon\mu\sim\N(0,s^2)$ with data that give $z=2.5$ from $n=50$ observations.
+
+```{r}
+#| label: fig-lindley
+#| fig-cap: "The Bayes factor as the prior on μ widens. The data never change, and their p-value is 0.012, yet a vague enough prior makes them support the null."
+#| fig-height: 3.6
+n <- 50
+ybar <- 2.5 / sqrt(n)
+s <- 10^seq(-1.5, 3, length = 200)
+bf <- dnorm(ybar, 0, sqrt(s^2 + 1 / n)) / dnorm(ybar, 0, sqrt(1 / n))
+ggplot(data.frame(s, bf), aes(s, bf)) +
+  geom_hline(yintercept = 1, linetype = 2, colour = muted) +
+  geom_line(linewidth = 1.2, colour = state_col[["2"]]) +
+  scale_x_log10(labels = scales::label_number(drop0trailing = TRUE)) +
+  scale_y_log10(labels = scales::label_number(drop0trailing = TRUE)) +
+  labs(
+    x = "Prior standard deviation of μ under the alternative",
+    y = "Bayes factor for the alternative"
+  )
+```
+
+This is the **Jeffreys–Lindley paradox**. A prior with $s=1000$ says you expect enormous effects, and a small one is a poor match. The lesson: *never use Bayes factors with vague or improper priors*. The prior is part of the hypothesis.
+
+## Computing a marginal likelihood
+
+| Method | Idea | Verdict |
+|---|---|---|
+| Average the likelihood over prior draws | Direct from the definition | Hopeless unless the data are weak |
+| Harmonic mean of posterior likelihoods | An identity | **Never use it.** Its variance is often infinite |
+| Laplace approximation | Fit a normal at the mode | Quick; good for large $n$ |
+| Bridge sampling | Combine posterior draws with a proposal | **The default** |
+| Thermodynamic integration, SMC | Move gradually from prior to posterior | Robust, more expensive |
+
+### Bridge sampling
+
+Let $q(\theta)=p(y\mid\theta)\pi(\theta)$ be the unnormalised posterior and $g$ a normalised proposal that resembles it, such as a normal fitted to the draws. For any bridge function $h$,
+
+$$
+p(y)=\frac{\E_g\{h(\theta)\,q(\theta)\}}{\E_{\text{post}}\{h(\theta)\,g(\theta)\}} .
+$$
+
+@mengwong1996 found the best $h$. It depends on $p(y)$ itself, so we iterate. With $l=q/g$ evaluated at $N_1$ posterior draws $\theta_i$ and $N_2$ proposal draws $\tilde\theta_j$, and $s_k=N_k/(N_1+N_2)$,
+
+$$
+\hat p^{(t+1)}=\frac{\frac1{N_2}\sum_j\frac{\tilde l_j}{s_1\tilde l_j+s_2\hat p^{(t)}}}{\frac1{N_1}\sum_i\frac1{s_1l_i+s_2\hat p^{(t)}}} .
+$$ {#eq-bridge}
+
+```{Rcpp}
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// ll: log(q/g) at posterior draws; lt: log(q/g) at proposal draws
+// [[Rcpp::export]]
+double bridge(const NumericVector& ll, const NumericVector& lt, double tol = 1e-10,
+              int max_iter = 1000) {
+  const double N1 = ll.size(), N2 = lt.size(), s1 = N1 / (N1 + N2), s2 = 1 - s1;
+  const double c = median(ll);  // work relative to a typical value
+  double r = 1;
+  for (int it = 0; it < max_iter; ++it) {
+    double num = 0, den = 0;
+    for (double v : lt) {
+      const double e = std::exp(v - c);
+      num += e / (s1 * e + s2 * r);
+    }
+    for (double v : ll) den += 1 / (s1 * std::exp(v - c) + s2 * r);
+    const double next = (num / N2) / (den / N1);
+    if (std::abs(next - r) < tol * r) return std::log(next) + c;
+    r = next;
+  }
+  warning("bridge sampling did not converge");
+  return std::log(r) + c;
+}
+```
+
+Test it where the answer is known. For a beta-binomial model, $\log p(y)=\log\binom ny+\log B(a+y,b+n-y)-\log B(a,b)$. We work with $\phi=\operatorname{logit}\theta$, so that a normal proposal fits.
+
+```{r}
+set.seed(1)
+y <- 7
+n <- 20
+a <- 2
+b <- 2
+lq <- \(phi) {
+  t <- plogis(phi)
+  dbinom(y, n, t, log = TRUE) + dbeta(t, a, b, log = TRUE) + log(t * (1 - t))
+} # Jacobian
+post <- qlogis(rbeta(20000, a + y, b + n - y))
+fit <- post[1:10000]
+use <- post[10001:20000] # fit the proposal and evaluate on separate halves
+m <- mean(fit)
+s <- sd(fit)
+prop <- rnorm(10000, m, s)
+lg <- \(v) dnorm(v, m, s, log = TRUE)
+c(
+  bridge = bridge(lq(use) - lg(use), lq(prop) - lg(prop)),
+  exact = lchoose(n, y) + lbeta(a + y, b + n - y) - lbeta(a, b)
+) |>
+  round(5)
+```
+
+For real problems use the **bridgesampling** package, as the [HMM section](../hmm/12-decoding-checking.qmd#how-many-states) does. @gronau2017 is a clear tutorial.
+
+## Predictive comparison
+
+Ask how well the model predicts data it has not seen. The target is the **expected log predictive density**. Leave-one-out cross-validation estimates it:
+
+$$
+\text{elpd}_{\text{loo}}=\sum_{i=1}^n\log p(y_i\mid y_{-i}),\qquad p(y_i\mid y_{-i})=\int p(y_i\mid\theta)\,p(\theta\mid y_{-i})\,d\theta .
+$$ {#eq-loo}
+
+Refitting $n$ times is unnecessary. The full posterior serves as an importance-sampling proposal for each leave-one-out posterior, with weights $1/p(y_i\mid\theta_s)$. Those weights can be wild, so **PSIS-LOO** smooths the largest with a fitted Pareto tail, whose shape $\hat k$ doubles as a warning [@vehtari2017].
+
+| $\hat k$ | Meaning |
+|---|---|
+| Below 0.7 | Reliable |
+| Above 0.7 | That point is too influential; refit without it |
+
+**WAIC** [@watanabe2010] estimates the same quantity more simply but gives less warning when it fails. Prefer PSIS-LOO.
+
+### Example
+
+Counts generated from a negative binomial, fitted with both a Poisson and a negative binomial model. All `loo` needs is a matrix of pointwise log-likelihoods, one row per draw.
+
+```{Rcpp}
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
+
+// [[Rcpp::export]]
+Rcpp::List fit_counts(const arma::vec& y, bool negbin, int n_iter, int warmup = 2000) {
+  const int n = y.n_elem, d = negbin ? 2 : 1;
+  auto lik = [&](const arma::vec& t, int i) {  // t = (log mean, log size)
+    return negbin ? R::dnbinom_mu(y[i], std::exp(t[1]), std::exp(t[0]), 1)
+                  : R::dpois(y[i], std::exp(t[0]), 1);
+  };
+  auto post = [&](const arma::vec& t) {
+    double s = -0.5 * arma::dot(t, t) / 4.0;
+    for (int i = 0; i < n; ++i) s += lik(t, i);
+    return s;
+  };
+  arma::vec t(d, arma::fill::zeros);
+  double lp = post(t), ls = std::log(0.3);
+  arma::mat draws(n_iter, d), ll(n_iter, n);
+  for (int k = -warmup; k < n_iter; ++k) {
+    const arma::vec p = t + std::exp(ls) * arma::randn<arma::vec>(d);
+    const double lq = post(p), a = std::exp(std::min(0.0, lq - lp));
+    if (R::unif_rand() < a) {
+      t = p;
+      lp = lq;
+    }
+    if (k < 0)
+      ls += std::pow(k + warmup + 1.0, -0.6) * (a - 0.35);
+    else {
+      draws.row(k) = t.t();
+      for (int i = 0; i < n; ++i) ll(k, i) = lik(t, i);
+    }
+  }
+  return Rcpp::List::create(Rcpp::_["draws"] = draws, Rcpp::_["log_lik"] = ll);
+}
+```
+
+```{r}
+library(loo)
+set.seed(4)
+y <- rnbinom(100, size = 1.2, mu = 4)
+p <- fit_counts(y, FALSE, 8000)
+q <- fit_counts(y, TRUE, 8000)
+re <- \(f) relative_eff(exp(f$log_lik), chain_id = rep(1, 8000))
+lp <- loo(p$log_lik, r_eff = re(p))
+lq <- loo(q$log_lik, r_eff = re(q))
+print(loo_compare(list(poisson = lp, negbin = lq)), simplify = TRUE)
+c(
+  worst_k_poisson = max(lp$diagnostics$pareto_k),
+  worst_k_negbin = max(lq$diagnostics$pareto_k)
+) |>
+  round(2)
+```
+
+Read the difference against its standard error. If it is less than about four, or smaller than twice its standard error, the models predict equally well for practical purposes.
+
+::: {.callout-warning}
+## Time series are different
+Leaving out one time point lets the model see the future. For HMMs and other time series, use **leave-future-out** validation, or sum the one-step-ahead log scores $\log c_t$ from the [forward algorithm](../hmm/02-likelihood.qmd).
+:::
+
+## Do you have to choose?
+
+- **Model averaging** weights predictions by $\Prob(M_k\mid y)$. It suits the rare case in which one of your models might be true.
+- **Stacking** chooses weights that optimise leave-one-out prediction. It is better when all the models are wrong.
+- **Continuous expansion** builds one larger model containing the others. Often this is the best answer: instead of comparing Poisson with negative binomial, fit the negative binomial and look at its size parameter.
+
+## References
+
+::: {#refs}
+:::
