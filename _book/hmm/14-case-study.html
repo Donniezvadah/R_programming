@@ -1,0 +1,1683 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.10">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="description" content="A complete Bayesian analysis from first plot to final paragraph: seven years of daily returns, a normal HMM, and a sampler you now know how to write.">
+
+<title>Case study: calm and turbulent markets – R Programming Course</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../hmm/13-comparison.html" rel="prev">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-0745ed4d78e6c90a5e1d8dfd3b0a5473.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-9946e4e54e5c989eb6c413859b38e6ed.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<style>html{ scroll-behavior: smooth; }</style>
+<script>
+window.MathJax = { tex: { tags: "none", macros: {
+  Gam: "\\boldsymbol{\\Gamma}", lam: "\\boldsymbol{\\lambda}", del: "\\boldsymbol{\\delta}",
+  bx: "\\mathbf{x}", bz: "\\mathbf{z}", bth: "\\boldsymbol{\\theta}", bbeta: "\\boldsymbol{\\beta}",
+  E: "\\operatorname{E}", Var: "\\operatorname{Var}", Prob: "\\operatorname{Pr}", ind: ["\\mathbf{1}\\{#1\\}", 1],
+  Pois: "\\operatorname{Poisson}", Ga: "\\operatorname{Gamma}", Dir: "\\operatorname{Dirichlet}",
+  N: "\\operatorname{N}", KL: "\\operatorname{KL}"
+} }, options: { enableMenu: true } };
+</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../assets/fonts.css">
+<meta property="og:title" content="Case study: calm and turbulent markets – R Programming Course">
+<meta property="og:description" content="A complete Bayesian analysis from first plot to final paragraph: seven years of daily returns, a normal HMM, and a sampler you now know how to write.">
+<meta property="og:image" content="https://donniezvadah.github.io/R_programming/hmm/14-case-study_files/figure-html/fig-returns-1.png">
+<meta property="og:site_name" content="R Programming Course">
+<meta property="og:image:alt" content="Three facts to explain. Top: large moves cluster in time. Bottom left: returns themselves are almost uncorrelated. Bottom right: their absolute values are correlated for weeks. Shaded bands are 95 percent limits for independent data.">
+<meta property="og:image:height" content="1232">
+<meta property="og:image:width" content="1980">
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../logo.webp" alt="Course logo" class="navbar-logo light-content">
+    <img src="../logo.webp" alt="Course logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">R Programming Course</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../1_Beginner_Level_R.html"> 
+<span class="menu-text">R course</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../hmm/index.html" aria-current="page"> 
+<span class="menu-text">Hidden Markov models</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../rcpp/index.html"> 
+<span class="menu-text">Rcpp and C++</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../bayes/index.html"> 
+<span class="menu-text">Bayesian statistics</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-more" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">More</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-more">    
+        <li>
+    <a class="dropdown-item" href="../appendix_resources.html">
+ <span class="dropdown-text">Code and data</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../authors.html">
+ <span class="dropdown-text">Authors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="https://github.com/Donniezvadah/R_programming">
+ <span class="dropdown-text">Source on GitHub</span></a>
+  </li>  
+    </ul>
+  </li>
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../hmm/12-decoding-checking.html">Using the model</a></li><li class="breadcrumb-item"><a href="../hmm/14-case-study.html">14. Case study: markets</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Overview and notation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">The model</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/01-foundations.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">1. What an HMM is</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/02-likelihood.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">2. The likelihood</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Maximum likelihood</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/03-direct-ml.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">3. Direct maximisation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/04-em.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">4. EM (Baum–Welch)</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">Bayesian estimation</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/05-bayesian.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">5. The Bayesian HMM</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/06-metropolis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">6. Metropolis–Hastings</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/07-gibbs.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">7. The Gibbs sampler</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/08-hmc.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">8. Hamiltonian Monte Carlo</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/09-variational.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">9. Variational Bayes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/10-particle.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">10. Particle methods</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/11-other-methods.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">11. More methods</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">Using the model</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/12-decoding-checking.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">12. Decoding and checking</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/13-comparison.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">13. All methods compared</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/14-case-study.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">14. Case study: markets</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#the-question" id="toc-the-question" class="nav-link active" data-scroll-target="#the-question">The question</a></li>
+  <li><a href="#look-at-the-data" id="toc-look-at-the-data" class="nav-link" data-scroll-target="#look-at-the-data">1. Look at the data</a></li>
+  <li><a href="#write-down-the-model" id="toc-write-down-the-model" class="nav-link" data-scroll-target="#write-down-the-model">2. Write down the model</a></li>
+  <li><a href="#derive-what-changes" id="toc-derive-what-changes" class="nav-link" data-scroll-target="#derive-what-changes">3. Derive what changes</a></li>
+  <li><a href="#fit-and-diagnose" id="toc-fit-and-diagnose" class="nav-link" data-scroll-target="#fit-and-diagnose">4. Fit and diagnose</a></li>
+  <li><a href="#what-are-the-regimes" id="toc-what-are-the-regimes" class="nav-link" data-scroll-target="#what-are-the-regimes">5. What are the regimes?</a></li>
+  <li><a href="#when-was-the-market-turbulent" id="toc-when-was-the-market-turbulent" class="nav-link" data-scroll-target="#when-was-the-market-turbulent">6. When was the market turbulent?</a></li>
+  <li><a href="#does-the-model-fit" id="toc-does-the-model-fit" class="nav-link" data-scroll-target="#does-the-model-fit">7. Does the model fit?</a></li>
+  <li><a href="#does-it-predict" id="toc-does-it-predict" class="nav-link" data-scroll-target="#does-it-predict">8. Does it predict?</a></li>
+  <li><a href="#write-it-up" id="toc-write-it-up" class="nav-link" data-scroll-target="#write-it-up">9. Write it up</a></li>
+  <li><a href="#take-it-further" id="toc-take-it-further" class="nav-link" data-scroll-target="#take-it-further">Take it further</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../hmm/12-decoding-checking.html">Using the model</a></li><li class="breadcrumb-item"><a href="../hmm/14-case-study.html">14. Case study: markets</a></li></ol></nav>
+<div class="quarto-title">
+<h1 class="title">Case study: calm and turbulent markets</h1>
+<p class="subtitle lead">A complete Bayesian analysis from first plot to final paragraph: seven years of daily returns, a normal HMM, and a sampler you now know how to write.</p>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>The previous chapters used one small series of counts. Here we change the data, the emission distribution and the question, and go through every step of a real analysis. The full code is in <a href="code/hmm_normal.cpp">hmm_normal.cpp</a>.</p>
+<section id="the-question" class="level2">
+<h2 class="anchored" data-anchor-id="the-question">The question</h2>
+<p>Financial markets have quiet months and violent weeks. A single standard deviation describes neither. <strong>Is it useful to think of volatility as switching between a few hidden regimes, and does that improve forecasts of risk?</strong></p>
+</section>
+<section id="look-at-the-data" class="level2">
+<h2 class="anchored" data-anchor-id="look-at-the-data">1. Look at the data</h2>
+<p>R includes daily closing prices of the German DAX index from 1991 to 1998. We work with percentage log returns, <span class="math inline">\(y_t=100\log(P_t/P_{t-1})\)</span>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>price <span class="ot">&lt;-</span> <span class="fu">as.numeric</span>(EuStockMarkets[, <span class="st">"DAX"</span>])</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>day <span class="ot">&lt;-</span> <span class="fu">as.numeric</span>(<span class="fu">time</span>(EuStockMarkets))[<span class="sc">-</span><span class="dv">1</span>]</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="dv">100</span> <span class="sc">*</span> <span class="fu">diff</span>(<span class="fu">log</span>(price))</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="fu">length</span>(y)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>kurtosis <span class="ot">&lt;-</span> <span class="cf">function</span>(v) <span class="fu">mean</span>((v <span class="sc">-</span> <span class="fu">mean</span>(v))<span class="sc">^</span><span class="dv">4</span>) <span class="sc">/</span> <span class="fu">mean</span>((v <span class="sc">-</span> <span class="fu">mean</span>(v))<span class="sc">^</span><span class="dv">2</span>)<span class="sc">^</span><span class="dv">2</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">days =</span> n,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">mean =</span> <span class="fu">mean</span>(y),</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">sd =</span> <span class="fu">sd</span>(y),</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">kurtosis =</span> <span class="fu">kurtosis</span>(y),</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">worst =</span> <span class="fu">min</span>(y),</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">best =</span> <span class="fu">max</span>(y)</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">round</span>(<span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>#&gt;     days     mean       sd kurtosis    worst     best 
+#&gt;  1859.00     0.07     1.03     9.28    -9.63     5.08</code></pre>
+</div>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>ac <span class="ot">&lt;-</span> <span class="cf">function</span>(v, t) <span class="fu">data.frame</span>(<span class="at">k =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">30</span>, <span class="at">r =</span> <span class="fu">acf</span>(v, <span class="dv">30</span>, <span class="at">plot =</span> <span class="cn">FALSE</span>)<span class="sc">$</span>acf[<span class="sc">-</span><span class="dv">1</span>], t)</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>bars <span class="ot">&lt;-</span> <span class="cf">function</span>(d) {</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(d, <span class="fu">aes</span>(k, r)) <span class="sc">+</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">annotate</span>(</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>      <span class="st">"rect"</span>,</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>      <span class="at">xmin =</span> <span class="dv">0</span>,</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>      <span class="at">xmax =</span> <span class="dv">31</span>,</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>      <span class="at">ymin =</span> <span class="sc">-</span><span class="fl">1.96</span> <span class="sc">/</span> <span class="fu">sqrt</span>(n),</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>      <span class="at">ymax =</span> <span class="fl">1.96</span> <span class="sc">/</span> <span class="fu">sqrt</span>(n),</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>      <span class="at">fill =</span> rule</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    ) <span class="sc">+</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="fu">geom_col</span>(<span class="at">width =</span> .<span class="dv">6</span>, <span class="at">fill =</span> state_col[[<span class="st">"1"</span>]]) <span class="sc">+</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="fu">coord_cartesian</span>(<span class="at">ylim =</span> <span class="fu">c</span>(<span class="sc">-</span>.<span class="dv">08</span>, .<span class="dv">25</span>)) <span class="sc">+</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"Lag in days"</span>, <span class="at">y =</span> <span class="st">"Autocorrelation"</span>, <span class="at">subtitle =</span> d<span class="sc">$</span>t[<span class="dv">1</span>])</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="fu">data.frame</span>(day, y), <span class="fu">aes</span>(day, y)) <span class="sc">+</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">linewidth =</span> .<span class="dv">35</span>) <span class="sc">+</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"Daily return, %"</span>) <span class="sc">+</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>  (<span class="fu">bars</span>(<span class="fu">ac</span>(y, <span class="st">"Returns"</span>)) <span class="sc">+</span> <span class="fu">bars</span>(<span class="fu">ac</span>(<span class="fu">abs</span>(y), <span class="st">"Absolute returns"</span>))) <span class="sc">+</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">plot_layout</span>(<span class="at">ncol =</span> <span class="dv">1</span>, <span class="at">heights =</span> <span class="fu">c</span>(<span class="fl">1.1</span>, <span class="dv">1</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div id="fig-returns" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Three facts to explain. Top: large moves cluster in time. Bottom left: returns themselves are almost uncorrelated. Bottom right: their absolute values are correlated for weeks. Shaded bands are 95 percent limits for independent data.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-returns-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="14-case-study_files/figure-html/fig-returns-1.png" class="img-fluid figure-img" style="width:100.0%" alt="Three facts to explain. Top: large moves cluster in time. Bottom left: returns themselves are almost uncorrelated. Bottom right: their absolute values are correlated for weeks. Shaded bands are 95 percent limits for independent data.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-returns-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Three facts to explain. Top: large moves cluster in time. Bottom left: returns themselves are almost uncorrelated. Bottom right: their absolute values are correlated for weeks. Shaded bands are 95% limits for independent data.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>A kurtosis of 9.3, against 3 for a normal distribution, says that extreme days are far too common for one normal. The autocorrelation of <span class="math inline">\(|y_t|\)</span> says that volatility has memory. An HMM can produce both.</p>
+</section>
+<section id="write-down-the-model" class="level2">
+<h2 class="anchored" data-anchor-id="write-down-the-model">2. Write down the model</h2>
+<p><span id="eq-normal-hmm"><span class="math display">\[
+\begin{aligned}
+y_t\mid z_t=j&amp;\sim\N(\mu_j,\sigma_j^2),\\
+\Prob(z_{t+1}=j\mid z_t=i)&amp;=\gamma_{ij},\\
+\mu_j\sim\N(0,1),\qquad \sigma_j^2&amp;\sim\operatorname{InvGamma}(2.5,1),\qquad \Gam_{i\cdot}\sim\Dir(A_{i1},\dots,A_{im}).
+\end{aligned}
+\tag{1}\]</span></span></p>
+<p>Every prior is a statement about daily returns in percent, so each can be defended.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Prior</th>
+<th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><span class="math inline">\(\mu_j\sim\N(0,1)\)</span></td>
+<td>An average daily move beyond ±2% would be astonishing</td>
+</tr>
+<tr class="even">
+<td><span class="math inline">\(\sigma_j^2\sim\operatorname{InvGamma}(2.5,1)\)</span></td>
+<td>Daily volatility is probably between 0.4% and 1.6%</td>
+</tr>
+<tr class="odd">
+<td><span class="math inline">\(A_{ii}=20,\;A_{ij}=1\)</span></td>
+<td>Regimes last weeks, not hours: the prior mean of <span class="math inline">\(\gamma_{ii}\)</span> is about 0.95</td>
+</tr>
+</tbody>
+</table>
+<p>The last line is the “sticky” idea of <a href="../hmm/11-other-methods.html#infinite-hidden-markov-models">Chapter 11</a>, applied to a finite model.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>s2 <span class="ot">&lt;-</span> <span class="dv">1</span> <span class="sc">/</span> <span class="fu">rgamma</span>(<span class="fl">1e5</span>, <span class="fl">2.5</span>, <span class="dv">1</span>) <span class="co"># check the claim about volatility</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">quantile</span>(<span class="fu">sqrt</span>(s2), <span class="fu">c</span>(.<span class="dv">05</span>, .<span class="dv">5</span>, .<span class="dv">95</span>)), <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>#&gt;   5%  50%  95% 
+#&gt; 0.42 0.68 1.32</code></pre>
+</div>
+</div>
+</section>
+<section id="derive-what-changes" class="level2">
+<h2 class="anchored" data-anchor-id="derive-what-changes">3. Derive what changes</h2>
+<p>Only the emission changed, so only step 4 of the <a href="../hmm/07-gibbs.html">Gibbs sampler</a> changes. Drawing the states and the transition rows is exactly as before. With <span class="math inline">\(n_j\)</span> the number of days in state <span class="math inline">\(j\)</span>,</p>
+<p><span id="eq-normal-fc"><span class="math display">\[
+\begin{aligned}
+\mu_j\mid\cdot&amp;\sim\N\!\left(\frac{\sum_{t:z_t=j}y_t/\sigma_j^2}{1/s_0^2+n_j/\sigma_j^2},\;\frac{1}{1/s_0^2+n_j/\sigma_j^2}\right),\\
+\sigma_j^2\mid\cdot&amp;\sim\operatorname{InvGamma}\Bigl(a+\frac{n_j}2,\;b+\frac12\sum_{t:z_t=j}(y_t-\mu_j)^2\Bigr).
+\end{aligned}
+\tag{2}\]</span></span></p>
+<p>Both come from the conjugate table in <a href="../bayes/01-foundations.html#conjugate-pairs">Learning from data</a>.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>mat log_emission<span class="op">(</span><span class="at">const</span> vec<span class="op">&amp;</span> y<span class="op">,</span> <span class="at">const</span> vec<span class="op">&amp;</span> mu<span class="op">,</span> <span class="at">const</span> vec<span class="op">&amp;</span> s2<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  mat lp<span class="op">(</span>y<span class="op">.</span>n_elem<span class="op">,</span> mu<span class="op">.</span>n_elem<span class="op">);</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> mu<span class="op">.</span>n_elem<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    lp<span class="op">.</span>col<span class="op">(</span>j<span class="op">)</span> <span class="op">=</span> <span class="op">-</span><span class="fl">0.5</span> <span class="op">*</span> <span class="op">(</span><span class="bu">std::</span>log<span class="op">(</span><span class="fl">2.0</span> <span class="op">*</span> M_PI <span class="op">*</span> s2<span class="op">[</span>j<span class="op">])</span> <span class="op">+</span> arma<span class="op">::</span>square<span class="op">(</span>y <span class="op">-</span> mu<span class="op">[</span>j<span class="op">])</span> <span class="op">/</span> s2<span class="op">[</span>j<span class="op">]);</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> lp<span class="op">;</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co">// [[Rcpp::export]]</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>Rcpp<span class="op">::</span>List hmm_gibbs_normal<span class="op">(</span><span class="at">const</span> arma<span class="op">::</span>vec<span class="op">&amp;</span> y<span class="op">,</span> <span class="at">const</span> arma<span class="op">::</span>mat<span class="op">&amp;</span> A<span class="op">,</span> <span class="dt">int</span> n_iter<span class="op">,</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>                            <span class="dt">int</span> warmup<span class="op">,</span> <span class="dt">double</span> s0 <span class="op">=</span> <span class="fl">1.0</span><span class="op">,</span> <span class="dt">double</span> a <span class="op">=</span> <span class="fl">2.5</span><span class="op">,</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>                            <span class="dt">double</span> b <span class="op">=</span> <span class="fl">1.0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">const</span> arma<span class="op">::</span>uword n <span class="op">=</span> y<span class="op">.</span>n_elem<span class="op">,</span> m <span class="op">=</span> A<span class="op">.</span>n_rows<span class="op">;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">const</span> <span class="dt">double</span> p0 <span class="op">=</span> <span class="fl">1.0</span> <span class="op">/</span> <span class="op">(</span>s0 <span class="op">*</span> s0<span class="op">);</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  vec mu<span class="op">(</span>m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">),</span> s2<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    s2<span class="op">[</span>j<span class="op">]</span> <span class="op">=</span> arma<span class="op">::</span>var<span class="op">(</span>y<span class="op">)</span> <span class="op">*</span> <span class="bu">std::</span>pow<span class="op">(</span><span class="fl">4.0</span><span class="op">,</span> R<span class="op">::</span>runif<span class="op">(-</span><span class="dv">1</span><span class="op">,</span> <span class="dv">1</span><span class="op">));</span>  <span class="co">// scattered starts</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>  mat G <span class="op">=</span> A<span class="op">;</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>  G<span class="op">.</span>each_col<span class="op">()</span> <span class="op">/=</span> arma<span class="op">::</span>sum<span class="op">(</span>A<span class="op">,</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>  mat phi<span class="op">(</span>n<span class="op">,</span> m<span class="op">),</span> mu_out<span class="op">(</span>n_iter<span class="op">,</span> m<span class="op">),</span> sd_out<span class="op">(</span>n_iter<span class="op">,</span> m<span class="op">),</span> occ<span class="op">(</span>n<span class="op">,</span> m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">);</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>  arma<span class="op">::</span>cube G_out<span class="op">(</span>m<span class="op">,</span> m<span class="op">,</span> n_iter<span class="op">);</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>  vec ll<span class="op">(</span>n_iter<span class="op">);</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>  uvec z<span class="op">(</span>n<span class="op">);</span></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> <span class="op">(</span><span class="dt">int</span> it <span class="op">=</span> <span class="op">-</span>warmup<span class="op">;</span> it <span class="op">&lt;</span> n_iter<span class="op">;</span> <span class="op">++</span>it<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">((</span>it <span class="op">&amp;</span> <span class="dv">63</span><span class="op">)</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> Rcpp<span class="op">::</span>checkUserInterrupt<span class="op">();</span></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">const</span> <span class="dt">double</span> loglik <span class="op">=</span> ffbs<span class="op">(</span>log_emission<span class="op">(</span>y<span class="op">,</span> mu<span class="op">,</span> s2<span class="op">),</span> G<span class="op">,</span> phi<span class="op">,</span> z<span class="op">);</span>  <span class="co">// 1. states</span></span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>    vec cnt<span class="op">(</span>m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">),</span> sum<span class="op">(</span>m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">),</span> ss<span class="op">(</span>m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">);</span></span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>    mat N<span class="op">(</span>m<span class="op">,</span> m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">);</span></span>
+<span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword t <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> t <span class="op">&lt;</span> n<span class="op">;</span> <span class="op">++</span>t<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a>      cnt<span class="op">[</span>z<span class="op">[</span>t<span class="op">]]</span> <span class="op">+=</span> <span class="fl">1.0</span><span class="op">;</span></span>
+<span id="cb7-25"><a href="#cb7-25" aria-hidden="true" tabindex="-1"></a>      sum<span class="op">[</span>z<span class="op">[</span>t<span class="op">]]</span> <span class="op">+=</span> y<span class="op">[</span>t<span class="op">];</span></span>
+<span id="cb7-26"><a href="#cb7-26" aria-hidden="true" tabindex="-1"></a>      <span class="cf">if</span> <span class="op">(</span>t <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span> N<span class="op">(</span>z<span class="op">[</span>t <span class="op">-</span> <span class="dv">1</span><span class="op">],</span> z<span class="op">[</span>t<span class="op">])</span> <span class="op">+=</span> <span class="fl">1.0</span><span class="op">;</span></span>
+<span id="cb7-27"><a href="#cb7-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-28"><a href="#cb7-28" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span> <span class="op">{</span>  <span class="co">// 2. means</span></span>
+<span id="cb7-29"><a href="#cb7-29" aria-hidden="true" tabindex="-1"></a>      <span class="at">const</span> <span class="dt">double</span> prec <span class="op">=</span> p0 <span class="op">+</span> cnt<span class="op">[</span>j<span class="op">]</span> <span class="op">/</span> s2<span class="op">[</span>j<span class="op">];</span></span>
+<span id="cb7-30"><a href="#cb7-30" aria-hidden="true" tabindex="-1"></a>      mu<span class="op">[</span>j<span class="op">]</span> <span class="op">=</span> R<span class="op">::</span>rnorm<span class="op">(</span>sum<span class="op">[</span>j<span class="op">]</span> <span class="op">/</span> s2<span class="op">[</span>j<span class="op">]</span> <span class="op">/</span> prec<span class="op">,</span> <span class="fl">1.0</span> <span class="op">/</span> <span class="bu">std::</span>sqrt<span class="op">(</span>prec<span class="op">));</span></span>
+<span id="cb7-31"><a href="#cb7-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-32"><a href="#cb7-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword t <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> t <span class="op">&lt;</span> n<span class="op">;</span> <span class="op">++</span>t<span class="op">)</span> ss<span class="op">[</span>z<span class="op">[</span>t<span class="op">]]</span> <span class="op">+=</span> <span class="bu">std::</span>pow<span class="op">(</span>y<span class="op">[</span>t<span class="op">]</span> <span class="op">-</span> mu<span class="op">[</span>z<span class="op">[</span>t<span class="op">]],</span> <span class="dv">2</span><span class="op">);</span></span>
+<span id="cb7-33"><a href="#cb7-33" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span>  <span class="co">// 3. variances</span></span>
+<span id="cb7-34"><a href="#cb7-34" aria-hidden="true" tabindex="-1"></a>      s2<span class="op">[</span>j<span class="op">]</span> <span class="op">=</span> <span class="fl">1.0</span> <span class="op">/</span> R<span class="op">::</span>rgamma<span class="op">(</span>a <span class="op">+</span> <span class="fl">0.5</span> <span class="op">*</span> cnt<span class="op">[</span>j<span class="op">],</span> <span class="fl">1.0</span> <span class="op">/</span> <span class="op">(</span>b <span class="op">+</span> <span class="fl">0.5</span> <span class="op">*</span> ss<span class="op">[</span>j<span class="op">]));</span></span>
+<span id="cb7-35"><a href="#cb7-35" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>i<span class="op">)</span> <span class="op">{</span>  <span class="co">// 4. transition rows</span></span>
+<span id="cb7-36"><a href="#cb7-36" aria-hidden="true" tabindex="-1"></a>      <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span> G<span class="op">(</span>i<span class="op">,</span> j<span class="op">)</span> <span class="op">=</span> R<span class="op">::</span>rgamma<span class="op">(</span>A<span class="op">(</span>i<span class="op">,</span> j<span class="op">)</span> <span class="op">+</span> N<span class="op">(</span>i<span class="op">,</span> j<span class="op">),</span> <span class="fl">1.0</span><span class="op">);</span></span>
+<span id="cb7-37"><a href="#cb7-37" aria-hidden="true" tabindex="-1"></a>      G<span class="op">.</span>row<span class="op">(</span>i<span class="op">)</span> <span class="op">/=</span> arma<span class="op">::</span>accu<span class="op">(</span>G<span class="op">.</span>row<span class="op">(</span>i<span class="op">));</span></span>
+<span id="cb7-38"><a href="#cb7-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-39"><a href="#cb7-39" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>it <span class="op">&gt;=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span>  <span class="co">// store, sorted by volatility</span></span>
+<span id="cb7-40"><a href="#cb7-40" aria-hidden="true" tabindex="-1"></a>      <span class="at">const</span> uvec o <span class="op">=</span> arma<span class="op">::</span>sort_index<span class="op">(</span>s2<span class="op">);</span></span>
+<span id="cb7-41"><a href="#cb7-41" aria-hidden="true" tabindex="-1"></a>      uvec rank<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb7-42"><a href="#cb7-42" aria-hidden="true" tabindex="-1"></a>      <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span> rank<span class="op">[</span>o<span class="op">[</span>j<span class="op">]]</span> <span class="op">=</span> j<span class="op">;</span></span>
+<span id="cb7-43"><a href="#cb7-43" aria-hidden="true" tabindex="-1"></a>      mu_out<span class="op">.</span>row<span class="op">(</span>it<span class="op">)</span> <span class="op">=</span> vec<span class="op">(</span>mu<span class="op">.</span>elem<span class="op">(</span>o<span class="op">)).</span>t<span class="op">();</span></span>
+<span id="cb7-44"><a href="#cb7-44" aria-hidden="true" tabindex="-1"></a>      sd_out<span class="op">.</span>row<span class="op">(</span>it<span class="op">)</span> <span class="op">=</span> arma<span class="op">::</span>sqrt<span class="op">(</span>vec<span class="op">(</span>s2<span class="op">.</span>elem<span class="op">(</span>o<span class="op">))).</span>t<span class="op">();</span></span>
+<span id="cb7-45"><a href="#cb7-45" aria-hidden="true" tabindex="-1"></a>      G_out<span class="op">.</span>slice<span class="op">(</span>it<span class="op">)</span> <span class="op">=</span> G<span class="op">.</span>submat<span class="op">(</span>o<span class="op">,</span> o<span class="op">);</span></span>
+<span id="cb7-46"><a href="#cb7-46" aria-hidden="true" tabindex="-1"></a>      ll<span class="op">[</span>it<span class="op">]</span> <span class="op">=</span> loglik<span class="op">;</span></span>
+<span id="cb7-47"><a href="#cb7-47" aria-hidden="true" tabindex="-1"></a>      <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword t <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> t <span class="op">&lt;</span> n<span class="op">;</span> <span class="op">++</span>t<span class="op">)</span> occ<span class="op">(</span>t<span class="op">,</span> rank<span class="op">[</span>z<span class="op">[</span>t<span class="op">]])</span> <span class="op">+=</span> <span class="fl">1.0</span><span class="op">;</span></span>
+<span id="cb7-48"><a href="#cb7-48" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-49"><a href="#cb7-49" aria-hidden="true" tabindex="-1"></a>  <span class="op">}</span></span>
+<span id="cb7-50"><a href="#cb7-50" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> Rcpp<span class="op">::</span>List<span class="op">::</span>create<span class="op">(</span></span>
+<span id="cb7-51"><a href="#cb7-51" aria-hidden="true" tabindex="-1"></a>      Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"mu"</span><span class="op">]</span> <span class="op">=</span> mu_out<span class="op">,</span> Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"sd"</span><span class="op">]</span> <span class="op">=</span> sd_out<span class="op">,</span> Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"Gamma"</span><span class="op">]</span> <span class="op">=</span> G_out<span class="op">,</span></span>
+<span id="cb7-52"><a href="#cb7-52" aria-hidden="true" tabindex="-1"></a>      Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"occupancy"</span><span class="op">]</span> <span class="op">=</span> occ <span class="op">/</span> n_iter<span class="op">,</span> Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"loglik"</span><span class="op">]</span> <span class="op">=</span> ll<span class="op">);</span></span>
+<span id="cb7-53"><a href="#cb7-53" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>The states are sorted by <span class="math inline">\(\sigma_j\)</span> before each draw is stored. We name regimes by their <em>volatility</em>, because their means barely differ.</p>
+</section>
+<section id="fit-and-diagnose" class="level2">
+<h2 class="anchored" data-anchor-id="fit-and-diagnose">4. Fit and diagnose</h2>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>prior <span class="ot">&lt;-</span> <span class="cf">function</span>(m, <span class="at">stay =</span> <span class="dv">20</span>) {</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>  A <span class="ot">&lt;-</span> <span class="fu">matrix</span>(<span class="dv">1</span>, m, m)</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">diag</span>(A) <span class="ot">&lt;-</span> stay</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  A</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2025</span>)</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, \(c) <span class="fu">hmm_gibbs_normal</span>(y, <span class="fu">prior</span>(<span class="dv">2</span>), <span class="at">n_iter =</span> <span class="dv">5000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>))</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>as_table <span class="ot">&lt;-</span> <span class="cf">function</span>(f) {</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">cbind</span>(</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">mu1 =</span> f<span class="sc">$</span>mu[, <span class="dv">1</span>],</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">mu2 =</span> f<span class="sc">$</span>mu[, <span class="dv">2</span>],</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">sigma1 =</span> f<span class="sc">$</span>sd[, <span class="dv">1</span>],</span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">sigma2 =</span> f<span class="sc">$</span>sd[, <span class="dv">2</span>],</span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">gamma11 =</span> f<span class="sc">$</span>Gamma[<span class="dv">1</span>, <span class="dv">1</span>, ],</span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">gamma22 =</span> f<span class="sc">$</span>Gamma[<span class="dv">2</span>, <span class="dv">2</span>, ]</span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>d <span class="ot">&lt;-</span> posterior<span class="sc">::</span><span class="fu">as_draws_array</span>(<span class="fu">aperm</span>(<span class="fu">simplify2array</span>(<span class="fu">lapply</span>(fit, as_table)), <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">3</span>, <span class="dv">2</span>)))</span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(</span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>  posterior<span class="sc">::</span><span class="fu">summarise_draws</span>(</span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>    d,</span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>    <span class="st">"mean"</span>,</span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>    <span class="st">"sd"</span>,</span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a>    <span class="sc">~</span> <span class="fu">quantile</span>(.x, <span class="fu">c</span>(.<span class="dv">025</span>, .<span class="dv">975</span>)),</span>
+<span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rhat"</span>,</span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a>    <span class="st">"ess_bulk"</span></span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>  ),</span>
+<span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a>  <span class="at">digits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">3</span>, <span class="dv">3</span>, <span class="dv">3</span>, <span class="dv">3</span>, <span class="dv">3</span>, <span class="dv">0</span>),</span>
+<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a>  <span class="at">caption =</span> <span class="st">"Four chains of 5,000 draws, started from scattered variances."</span></span>
+<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<caption>Four chains of 5,000 draws, started from scattered variances.</caption>
+<thead>
+<tr class="header">
+<th style="text-align: left;">variable</th>
+<th style="text-align: right;">mean</th>
+<th style="text-align: right;">sd</th>
+<th style="text-align: right;">2.5%</th>
+<th style="text-align: right;">97.5%</th>
+<th style="text-align: right;">rhat</th>
+<th style="text-align: right;">ess_bulk</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">mu1</td>
+<td style="text-align: right;">0.107</td>
+<td style="text-align: right;">0.022</td>
+<td style="text-align: right;">0.064</td>
+<td style="text-align: right;">0.149</td>
+<td style="text-align: right;">1.000</td>
+<td style="text-align: right;">14556</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">mu2</td>
+<td style="text-align: right;">-0.049</td>
+<td style="text-align: right;">0.077</td>
+<td style="text-align: right;">-0.207</td>
+<td style="text-align: right;">0.096</td>
+<td style="text-align: right;">1.000</td>
+<td style="text-align: right;">11894</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">sigma1</td>
+<td style="text-align: right;">0.740</td>
+<td style="text-align: right;">0.020</td>
+<td style="text-align: right;">0.701</td>
+<td style="text-align: right;">0.779</td>
+<td style="text-align: right;">1.001</td>
+<td style="text-align: right;">5262</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">sigma2</td>
+<td style="text-align: right;">1.565</td>
+<td style="text-align: right;">0.068</td>
+<td style="text-align: right;">1.437</td>
+<td style="text-align: right;">1.704</td>
+<td style="text-align: right;">1.000</td>
+<td style="text-align: right;">5536</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">gamma11</td>
+<td style="text-align: right;">0.986</td>
+<td style="text-align: right;">0.004</td>
+<td style="text-align: right;">0.977</td>
+<td style="text-align: right;">0.993</td>
+<td style="text-align: right;">1.000</td>
+<td style="text-align: right;">6415</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">gamma22</td>
+<td style="text-align: right;">0.965</td>
+<td style="text-align: right;">0.011</td>
+<td style="text-align: right;">0.941</td>
+<td style="text-align: right;">0.983</td>
+<td style="text-align: right;">1.001</td>
+<td style="text-align: right;">5736</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p>All <span class="math inline">\(\widehat R\)</span> values are 1.00 and the smallest effective sample size is 5,300, so we may read the results.</p>
+</section>
+<section id="what-are-the-regimes" class="level2">
+<h2 class="anchored" data-anchor-id="what-are-the-regimes">5. What are the regimes?</h2>
+<p>Translate the parameters into quantities people care about. Each is a function of the draws, so each comes with an interval.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>all <span class="ot">&lt;-</span> <span class="fu">as.data.frame</span>(<span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(fit, as_table)))</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>stat2 <span class="ot">&lt;-</span> <span class="fu">with</span>(all, (<span class="dv">1</span> <span class="sc">-</span> gamma11) <span class="sc">/</span> (<span class="dv">2</span> <span class="sc">-</span> gamma11 <span class="sc">-</span> gamma22)) <span class="co"># long-run share of regime 2</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>q <span class="ot">&lt;-</span> \(v, <span class="at">k =</span> <span class="dv">2</span>) {</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sprintf</span>(</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="fu">paste0</span>(<span class="st">"%."</span>, k, <span class="st">"f (%."</span>, k, <span class="st">"f, %."</span>, k, <span class="st">"f)"</span>),</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">median</span>(v),</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">quantile</span>(v, .<span class="dv">025</span>),</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">quantile</span>(v, .<span class="dv">975</span>)</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(</span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(</span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">Quantity =</span> <span class="fu">c</span>(</span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>      <span class="st">"Mean daily return, %"</span>,</span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>      <span class="st">"Daily volatility, %"</span>,</span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>      <span class="st">"Annualised volatility, %"</span>,</span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>      <span class="st">"Expected duration, days"</span>,</span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>      <span class="st">"Share of time, %"</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">Calm =</span> <span class="fu">with</span>(</span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>      all,</span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>      <span class="fu">c</span>(</span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(mu1),</span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(sigma1),</span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(sigma1 <span class="sc">*</span> <span class="fu">sqrt</span>(<span class="dv">260</span>), <span class="dv">1</span>),</span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(<span class="dv">1</span> <span class="sc">/</span> (<span class="dv">1</span> <span class="sc">-</span> gamma11), <span class="dv">0</span>),</span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(<span class="dv">100</span> <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">-</span> stat2), <span class="dv">0</span>)</span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>      )</span>
+<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a>    <span class="at">Turbulent =</span> <span class="fu">with</span>(</span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>      all,</span>
+<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>      <span class="fu">c</span>(</span>
+<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(mu2),</span>
+<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(sigma2),</span>
+<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(sigma2 <span class="sc">*</span> <span class="fu">sqrt</span>(<span class="dv">260</span>), <span class="dv">1</span>),</span>
+<span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(<span class="dv">1</span> <span class="sc">/</span> (<span class="dv">1</span> <span class="sc">-</span> gamma22), <span class="dv">0</span>),</span>
+<span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>        <span class="fu">q</span>(<span class="dv">100</span> <span class="sc">*</span> stat2, <span class="dv">0</span>)</span>
+<span id="cb9-38"><a href="#cb9-38" aria-hidden="true" tabindex="-1"></a>      )</span>
+<span id="cb9-39"><a href="#cb9-39" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb9-40"><a href="#cb9-40" aria-hidden="true" tabindex="-1"></a>  ),</span>
+<span id="cb9-41"><a href="#cb9-41" aria-hidden="true" tabindex="-1"></a>  <span class="at">caption =</span> <span class="st">"The two regimes: posterior medians with 95% credible intervals."</span></span>
+<span id="cb9-42"><a href="#cb9-42" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<caption>The two regimes: posterior medians with 95% credible intervals.</caption>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Quantity</th>
+<th style="text-align: left;">Calm</th>
+<th style="text-align: left;">Turbulent</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Mean daily return, %</td>
+<td style="text-align: left;">0.11 (0.06, 0.15)</td>
+<td style="text-align: left;">-0.05 (-0.21, 0.10)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Daily volatility, %</td>
+<td style="text-align: left;">0.74 (0.70, 0.78)</td>
+<td style="text-align: left;">1.56 (1.44, 1.70)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Annualised volatility, %</td>
+<td style="text-align: left;">11.9 (11.3, 12.6)</td>
+<td style="text-align: left;">25.2 (23.2, 27.5)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Expected duration, days</td>
+<td style="text-align: left;">76 (44, 149)</td>
+<td style="text-align: left;">30 (17, 60)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Share of time, %</td>
+<td style="text-align: left;">72 (55, 84)</td>
+<td style="text-align: left;">28 (16, 45)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p>In the turbulent regime the market is about twice as volatile. We can also ask directly whether average returns are lower there: the posterior probability that <span class="math inline">\(\mu_2&lt;\mu_1\)</span> is 0.97.</p>
+</section>
+<section id="when-was-the-market-turbulent" class="level2">
+<h2 class="anchored" data-anchor-id="when-was-the-market-turbulent">6. When was the market turbulent?</h2>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>p2 <span class="ot">&lt;-</span> <span class="fu">rowMeans</span>(<span class="fu">sapply</span>(fit, \(f) f<span class="sc">$</span>occupancy[, <span class="dv">2</span>]))</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>g <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  day,</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">price =</span> price[<span class="sc">-</span><span class="dv">1</span>],</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>  p2,</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">run =</span> <span class="fu">cumsum</span>(<span class="fu">c</span>(<span class="dv">1</span>, <span class="fu">diff</span>(p2 <span class="sc">&gt;</span> .<span class="dv">5</span>) <span class="sc">!=</span> <span class="dv">0</span>)),</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">s =</span> <span class="fu">factor</span>(<span class="dv">1</span> <span class="sc">+</span> (p2 <span class="sc">&gt;</span> .<span class="dv">5</span>))</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>seg <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">x =</span> <span class="fu">head</span>(day, <span class="sc">-</span><span class="dv">1</span>),</span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">xe =</span> day[<span class="sc">-</span><span class="dv">1</span>],</span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">y0 =</span> <span class="fu">head</span>(g<span class="sc">$</span>price, <span class="sc">-</span><span class="dv">1</span>),</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">y1 =</span> g<span class="sc">$</span>price[<span class="sc">-</span><span class="dv">1</span>],</span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">s =</span> g<span class="sc">$</span>s[<span class="sc">-</span><span class="dv">1</span>]</span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>(<span class="fu">ggplot</span>(seg) <span class="sc">+</span></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="fu">aes</span>(x, y0, <span class="at">xend =</span> xe, <span class="at">yend =</span> y1, <span class="at">colour =</span> s), <span class="at">linewidth =</span> .<span class="dv">8</span>) <span class="sc">+</span></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_colour_manual</span>(</span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">values =</span> state_col,</span>
+<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">"Calm"</span>, <span class="st">"Turbulent"</span>),</span>
+<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>    <span class="at">name =</span> <span class="cn">NULL</span></span>
+<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"DAX"</span>)) <span class="sc">/</span></span>
+<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>  (<span class="fu">ggplot</span>(g, <span class="fu">aes</span>(day, p2)) <span class="sc">+</span></span>
+<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>    <span class="fu">geom_area</span>(<span class="at">fill =</span> <span class="st">"#f0d3da"</span>) <span class="sc">+</span></span>
+<span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a>    <span class="fu">geom_line</span>(<span class="at">colour =</span> state_col[[<span class="st">"2"</span>]], <span class="at">linewidth =</span> .<span class="dv">4</span>) <span class="sc">+</span></span>
+<span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>    <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"Pr(turbulent)"</span>)) <span class="sc">+</span></span>
+<span id="cb10-28"><a href="#cb10-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">plot_layout</span>(<span class="at">heights =</span> <span class="fu">c</span>(<span class="fl">1.5</span>, <span class="dv">1</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div id="fig-regimes" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Top: the index, coloured by the more probable regime. Bottom: the posterior probability of the turbulent regime on each day, with parameter uncertainty averaged out.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-regimes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="14-case-study_files/figure-html/fig-regimes-1.png" class="img-fluid figure-img" style="width:100.0%" alt="Top: the index, coloured by the more probable regime. Bottom: the posterior probability of the turbulent regime on each day, with parameter uncertainty averaged out.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-regimes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: Top: the index, coloured by the more probable regime. Bottom: the posterior probability of the turbulent regime on each day, with parameter uncertainty averaged out.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>The probability is usually close to 0 or 1, so the two regimes are well separated. Most turbulent spells are short. The longest, from the summer of 1997 to early 1998, coincides with the Asian financial crisis.</p>
+</section>
+<section id="does-the-model-fit" class="level2">
+<h2 class="anchored" data-anchor-id="does-the-model-fit">7. Does the model fit?</h2>
+<p>Simulate 1,000 new series from the posterior and check the features we set out to explain, for two and for three regimes.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>fit3 <span class="ot">&lt;-</span> <span class="fu">hmm_gibbs_normal</span>(y, <span class="fu">prior</span>(<span class="dv">3</span>), <span class="dv">5000</span>, <span class="dv">2000</span>)</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>simulate <span class="ot">&lt;-</span> <span class="cf">function</span>(mu, sd, G) {</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>  m <span class="ot">&lt;-</span> <span class="fu">length</span>(mu)</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>  z <span class="ot">&lt;-</span> <span class="fu">integer</span>(n)</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>  z[<span class="dv">1</span>] <span class="ot">&lt;-</span> <span class="fu">sample.int</span>(m, <span class="dv">1</span>)</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>  u <span class="ot">&lt;-</span> <span class="fu">runif</span>(n)</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>  cg <span class="ot">&lt;-</span> <span class="fu">t</span>(<span class="fu">apply</span>(G, <span class="dv">1</span>, cumsum))</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> (t <span class="cf">in</span> <span class="dv">2</span><span class="sc">:</span>n) {</span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>    z[t] <span class="ot">&lt;-</span> <span class="dv">1</span>L <span class="sc">+</span> <span class="fu">sum</span>(u[t] <span class="sc">&gt;</span> cg[z[t <span class="sc">-</span> <span class="dv">1</span>], <span class="sc">-</span>m])</span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>  }</span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">rnorm</span>(n, mu[z], sd[z])</span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>feat <span class="ot">&lt;-</span> \(v) <span class="fu">c</span>(<span class="fu">kurtosis</span>(v), <span class="fu">acf</span>(<span class="fu">abs</span>(v), <span class="dv">5</span>, <span class="at">plot =</span> <span class="cn">FALSE</span>)<span class="sc">$</span>acf[<span class="dv">6</span>], <span class="fu">min</span>(v))</span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>nm <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"Kurtosis"</span>, <span class="st">"Clustering"</span>, <span class="st">"Worst day, %"</span>)</span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>ppc <span class="ot">&lt;-</span> <span class="fu">do.call</span>(</span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>  rbind,</span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">lapply</span>(<span class="fu">list</span>(fit[[<span class="dv">1</span>]], fit3), \(f) {</span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>    S <span class="ot">&lt;-</span> <span class="fu">t</span>(<span class="fu">sapply</span>(<span class="fu">seq</span>(<span class="dv">1</span>, <span class="dv">5000</span>, <span class="dv">5</span>), \(s) {</span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>      <span class="fu">feat</span>(<span class="fu">simulate</span>(f<span class="sc">$</span>mu[s, ], f<span class="sc">$</span>sd[s, ], f<span class="sc">$</span>Gamma[,, s]))</span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>    }))</span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a>    <span class="fu">data.frame</span>(</span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>      <span class="at">v =</span> <span class="fu">c</span>(S),</span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a>      <span class="at">k =</span> <span class="fu">factor</span>(<span class="fu">rep</span>(nm, <span class="at">each =</span> <span class="fu">nrow</span>(S)), nm),</span>
+<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a>      <span class="at">m =</span> <span class="fu">paste</span>(<span class="fu">ncol</span>(f<span class="sc">$</span>mu), <span class="st">"regimes"</span>)</span>
+<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a>  })</span>
+<span id="cb11-28"><a href="#cb11-28" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb11-29"><a href="#cb11-29" aria-hidden="true" tabindex="-1"></a>obs <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">v =</span> <span class="fu">feat</span>(y), <span class="at">k =</span> <span class="fu">factor</span>(nm, nm))</span>
+<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(ppc, <span class="fu">aes</span>(v)) <span class="sc">+</span></span>
+<span id="cb11-31"><a href="#cb11-31" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">40</span>, <span class="at">fill =</span> <span class="st">"#a9c0e0"</span>, <span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">linewidth =</span> .<span class="dv">15</span>) <span class="sc">+</span></span>
+<span id="cb11-32"><a href="#cb11-32" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_vline</span>(</span>
+<span id="cb11-33"><a href="#cb11-33" aria-hidden="true" tabindex="-1"></a>    <span class="at">data =</span> obs,</span>
+<span id="cb11-34"><a href="#cb11-34" aria-hidden="true" tabindex="-1"></a>    <span class="fu">aes</span>(<span class="at">xintercept =</span> v),</span>
+<span id="cb11-35"><a href="#cb11-35" aria-hidden="true" tabindex="-1"></a>    <span class="at">colour =</span> state_col[[<span class="st">"2"</span>]],</span>
+<span id="cb11-36"><a href="#cb11-36" aria-hidden="true" tabindex="-1"></a>    <span class="at">linewidth =</span> <span class="fl">1.1</span></span>
+<span id="cb11-37"><a href="#cb11-37" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb11-38"><a href="#cb11-38" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_grid</span>(m <span class="sc">~</span> k, <span class="at">scales =</span> <span class="st">"free_x"</span>) <span class="sc">+</span></span>
+<span id="cb11-39"><a href="#cb11-39" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"Simulated series"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div id="fig-ppc" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Posterior predictive checks. Bars: simulated series. Red line: the DAX. Clustering is the autocorrelation of |y| at lag 5. The model explains the clustering but not the most extreme day.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-ppc-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="14-case-study_files/figure-html/fig-ppc-1.png" class="img-fluid figure-img" style="width:100.0%" alt="Posterior predictive checks. Bars: simulated series. Red line: the DAX. Clustering is the autocorrelation of |y| at lag 5. The model explains the clustering but not the most extreme day.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-ppc-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: Posterior predictive checks. Bars: simulated series. Red line: the DAX. Clustering is the autocorrelation of |y| at lag 5. The model explains the clustering but not the most extreme day.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">series_with_a_day_this_bad =</span> <span class="fu">sum</span>(ppc<span class="sc">$</span>v[ppc<span class="sc">$</span>k <span class="sc">==</span> nm[<span class="dv">3</span>]] <span class="sc">&lt;=</span> <span class="fu">min</span>(y)),</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">series_simulated =</span> <span class="fu">sum</span>(ppc<span class="sc">$</span>k <span class="sc">==</span> nm[<span class="dv">3</span>])</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>#&gt; series_with_a_day_this_bad           series_simulated 
+#&gt;                          0                       2000</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">kurtosis =</span> <span class="fu">kurtosis</span>(y), <span class="at">without_worst_day =</span> <span class="fu">kurtosis</span>(y[<span class="sc">-</span><span class="fu">which.min</span>(y)])) <span class="sc">|&gt;</span> <span class="fu">round</span>(<span class="dv">1</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>#&gt;          kurtosis without_worst_day 
+#&gt;               9.3               5.6</code></pre>
+</div>
+</div>
+<p>The model reproduces the persistence of volatility. It fails in the extreme tail: none of the 2,000 simulated series contains a day as bad as -9.6%. That single day, during the failed coup in Moscow in August 1991, also accounts for much of the excess kurtosis. No model of slowly changing regimes will anticipate such an event, though a Student <span class="math inline">\(t\)</span> emission would make it less surprising. The honest conclusion is that this model is good for ordinary turbulence and too optimistic about catastrophes.</p>
+</section>
+<section id="does-it-predict" class="level2">
+<h2 class="anchored" data-anchor-id="does-it-predict">8. Does it predict?</h2>
+<p>This is the real test. Estimate the parameters on the first 1,200 days only. Then move through the remaining 659 days, forecasting each one from the past alone. The filter updates every day; the parameters stay fixed.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="co">// One-step-ahead predictions, averaged over posterior draws.</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="co">// Returns log p(y_t | past), the predictive distribution function at y_t,</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="co">// and the predictive probability of each state.</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="co">// [[Rcpp::export]]</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>Rcpp<span class="op">::</span>List hmm_predict_normal<span class="op">(</span><span class="at">const</span> arma<span class="op">::</span>vec<span class="op">&amp;</span> y<span class="op">,</span> <span class="at">const</span> arma<span class="op">::</span>mat<span class="op">&amp;</span> mu<span class="op">,</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>                              <span class="at">const</span> arma<span class="op">::</span>mat<span class="op">&amp;</span> sd<span class="op">,</span> <span class="at">const</span> arma<span class="op">::</span>cube<span class="op">&amp;</span> G<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">const</span> arma<span class="op">::</span>uword n <span class="op">=</span> y<span class="op">.</span>n_elem<span class="op">,</span> m <span class="op">=</span> mu<span class="op">.</span>n_cols<span class="op">,</span> S <span class="op">=</span> mu<span class="op">.</span>n_rows<span class="op">;</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>  vec dens<span class="op">(</span>n<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">),</span> cdf<span class="op">(</span>n<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">);</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>  mat state<span class="op">(</span>n<span class="op">,</span> m<span class="op">,</span> arma<span class="op">::</span>fill<span class="op">::</span>zeros<span class="op">);</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>  <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword s <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> s <span class="op">&lt;</span> S<span class="op">;</span> <span class="op">++</span>s<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">const</span> vec <span class="va">m_s</span> <span class="op">=</span> mu<span class="op">.</span>row<span class="op">(</span>s<span class="op">).</span>t<span class="op">(),</span> v_s <span class="op">=</span> arma<span class="op">::</span>square<span class="op">(</span>sd<span class="op">.</span>row<span class="op">(</span>s<span class="op">)).</span>t<span class="op">();</span></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">const</span> mat lp <span class="op">=</span> log_emission<span class="op">(</span>y<span class="op">,</span> <span class="va">m_s</span><span class="op">,</span> v_s<span class="op">);</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    rowvec pred<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    pred<span class="op">.</span>fill<span class="op">(</span><span class="fl">1.0</span> <span class="op">/</span> m<span class="op">);</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword t <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> t <span class="op">&lt;</span> n<span class="op">;</span> <span class="op">++</span>t<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>      <span class="at">const</span> rowvec w <span class="op">=</span> pred <span class="op">%</span> arma<span class="op">::</span>exp<span class="op">(</span>lp<span class="op">.</span>row<span class="op">(</span>t<span class="op">));</span></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a>      <span class="at">const</span> <span class="dt">double</span> c <span class="op">=</span> arma<span class="op">::</span>accu<span class="op">(</span>w<span class="op">);</span></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a>      dens<span class="op">[</span>t<span class="op">]</span> <span class="op">+=</span> c<span class="op">;</span></span>
+<span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a>      state<span class="op">.</span>row<span class="op">(</span>t<span class="op">)</span> <span class="op">+=</span> pred<span class="op">;</span></span>
+<span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a>      <span class="cf">for</span> <span class="op">(</span>arma<span class="op">::</span>uword j <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> j <span class="op">&lt;</span> m<span class="op">;</span> <span class="op">++</span>j<span class="op">)</span></span>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>        cdf<span class="op">[</span>t<span class="op">]</span> <span class="op">+=</span> pred<span class="op">[</span>j<span class="op">]</span> <span class="op">*</span> R<span class="op">::</span>pnorm<span class="op">(</span>y<span class="op">[</span>t<span class="op">],</span> <span class="va">m_s</span><span class="op">[</span>j<span class="op">],</span> sd<span class="op">(</span>s<span class="op">,</span> j<span class="op">),</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">0</span><span class="op">);</span></span>
+<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a>      pred <span class="op">=</span> <span class="op">(</span>w <span class="op">/</span> c<span class="op">)</span> <span class="op">*</span> G<span class="op">.</span>slice<span class="op">(</span>s<span class="op">);</span></span>
+<span id="cb16-23"><a href="#cb16-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb16-24"><a href="#cb16-24" aria-hidden="true" tabindex="-1"></a>  <span class="op">}</span></span>
+<span id="cb16-25"><a href="#cb16-25" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> Rcpp<span class="op">::</span>List<span class="op">::</span>create<span class="op">(</span>Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"log_score"</span><span class="op">]</span> <span class="op">=</span> arma<span class="op">::</span>log<span class="op">(</span>dens <span class="op">/</span> S<span class="op">),</span></span>
+<span id="cb16-26"><a href="#cb16-26" aria-hidden="true" tabindex="-1"></a>                            Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"cdf"</span><span class="op">]</span> <span class="op">=</span> cdf <span class="op">/</span> S<span class="op">,</span> Rcpp<span class="op">::</span>_<span class="op">[</span><span class="st">"state"</span><span class="op">]</span> <span class="op">=</span> state <span class="op">/</span> S<span class="op">);</span></span>
+<span id="cb16-27"><a href="#cb16-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">7</span>)</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>train <span class="ot">&lt;-</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">1200</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>test <span class="ot">&lt;-</span> <span class="dv">1201</span><span class="sc">:</span>n</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>score <span class="ot">&lt;-</span> <span class="cf">function</span>(m) {</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>  <span class="co"># pool four chains, 250 draws from each</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>  p <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, <span class="cf">function</span>(c) {</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>    f <span class="ot">&lt;-</span> <span class="fu">hmm_gibbs_normal</span>(y[train], <span class="fu">prior</span>(m), <span class="dv">4000</span>, <span class="dv">1000</span>)</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>    k <span class="ot">&lt;-</span> <span class="fu">seq</span>(<span class="dv">1</span>, <span class="dv">4000</span>, <span class="dv">16</span>)</span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">hmm_predict_normal</span>(y, f<span class="sc">$</span>mu[k, ], f<span class="sc">$</span>sd[k, ], f<span class="sc">$</span>Gamma[,, k])</span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>  })</span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>  mean_of <span class="ot">&lt;-</span> \(name, <span class="at">f =</span> identity) <span class="fu">Reduce</span>(<span class="st">`</span><span class="at">+</span><span class="st">`</span>, <span class="fu">lapply</span>(p, \(q) <span class="fu">f</span>(q[[name]]))) <span class="sc">/</span> <span class="dv">4</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list</span>(</span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">log_score =</span> <span class="fu">log</span>(<span class="fu">mean_of</span>(<span class="st">"log_score"</span>, exp)),</span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">cdf =</span> <span class="fu">mean_of</span>(<span class="st">"cdf"</span>),</span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">state =</span> <span class="fu">mean_of</span>(<span class="st">"state"</span>)</span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>pred <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="dv">2</span><span class="sc">:</span><span class="dv">4</span>, score)</span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a>base <span class="ot">&lt;-</span> <span class="fu">list</span>(</span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a>  <span class="at">log_score =</span> <span class="fu">dnorm</span>(y, <span class="fu">mean</span>(y[train]), <span class="fu">sd</span>(y[train]), <span class="at">log =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>  <span class="at">cdf =</span> <span class="fu">pnorm</span>(y, <span class="fu">mean</span>(y[train]), <span class="fu">sd</span>(y[train]))</span>
+<span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a>res <span class="ot">&lt;-</span> <span class="fu">t</span>(<span class="fu">sapply</span>(<span class="fu">c</span>(<span class="fu">list</span>(base), pred), <span class="cf">function</span>(p) {</span>
+<span id="cb17-24"><a href="#cb17-24" aria-hidden="true" tabindex="-1"></a>  gap <span class="ot">&lt;-</span> p<span class="sc">$</span>log_score[test] <span class="sc">-</span> pred[[<span class="dv">1</span>]]<span class="sc">$</span>log_score[test] <span class="co"># against the two-regime model</span></span>
+<span id="cb17-25"><a href="#cb17-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">c</span>(</span>
+<span id="cb17-26"><a href="#cb17-26" aria-hidden="true" tabindex="-1"></a>    <span class="fu">sum</span>(p<span class="sc">$</span>log_score[test]),</span>
+<span id="cb17-27"><a href="#cb17-27" aria-hidden="true" tabindex="-1"></a>    <span class="fu">sum</span>(gap),</span>
+<span id="cb17-28"><a href="#cb17-28" aria-hidden="true" tabindex="-1"></a>    <span class="fu">sd</span>(gap) <span class="sc">*</span> <span class="fu">sqrt</span>(<span class="fu">length</span>(gap)),</span>
+<span id="cb17-29"><a href="#cb17-29" aria-hidden="true" tabindex="-1"></a>    <span class="dv">100</span> <span class="sc">*</span> <span class="fu">mean</span>(p<span class="sc">$</span>cdf[test] <span class="sc">&lt;</span> .<span class="dv">05</span>),</span>
+<span id="cb17-30"><a href="#cb17-30" aria-hidden="true" tabindex="-1"></a>    <span class="dv">100</span> <span class="sc">*</span> <span class="fu">mean</span>(p<span class="sc">$</span>cdf[test] <span class="sc">&lt;</span> .<span class="dv">01</span>)</span>
+<span id="cb17-31"><a href="#cb17-31" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb17-32"><a href="#cb17-32" aria-hidden="true" tabindex="-1"></a>}))</span>
+<span id="cb17-33"><a href="#cb17-33" aria-hidden="true" tabindex="-1"></a>knitr<span class="sc">::</span><span class="fu">kable</span>(</span>
+<span id="cb17-34"><a href="#cb17-34" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">Model =</span> <span class="fu">c</span>(<span class="st">"One normal, no regimes"</span>, <span class="fu">paste</span>(<span class="dv">2</span><span class="sc">:</span><span class="dv">4</span>, <span class="st">"regimes"</span>)), res),</span>
+<span id="cb17-35"><a href="#cb17-35" aria-hidden="true" tabindex="-1"></a>  <span class="at">digits =</span> <span class="dv">1</span>,</span>
+<span id="cb17-36"><a href="#cb17-36" aria-hidden="true" tabindex="-1"></a>  <span class="at">col.names =</span> <span class="fu">c</span>(</span>
+<span id="cb17-37"><a href="#cb17-37" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Model"</span>,</span>
+<span id="cb17-38"><a href="#cb17-38" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Log score"</span>,</span>
+<span id="cb17-39"><a href="#cb17-39" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Difference from two regimes"</span>,</span>
+<span id="cb17-40"><a href="#cb17-40" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Standard error"</span>,</span>
+<span id="cb17-41"><a href="#cb17-41" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Below 5% limit, % of days"</span>,</span>
+<span id="cb17-42"><a href="#cb17-42" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Below 1% limit, % of days"</span></span>
+<span id="cb17-43"><a href="#cb17-43" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb17-44"><a href="#cb17-44" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tbl-forecast" class="cell quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-forecast-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Forecasts of 659 unseen days. A higher log score is better. A well-calibrated 5% limit is broken on 5% of days.
+</figcaption>
+<div aria-describedby="tbl-forecast-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output-display">
+<table class="cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 17%">
+<col style="width: 7%">
+<col style="width: 21%">
+<col style="width: 11%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Model</th>
+<th style="text-align: right;">Log score</th>
+<th style="text-align: right;">Difference from two regimes</th>
+<th style="text-align: right;">Standard error</th>
+<th style="text-align: right;">Below 5% limit, % of days</th>
+<th style="text-align: right;">Below 1% limit, % of days</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">One normal, no regimes</td>
+<td style="text-align: right;">-1080.1</td>
+<td style="text-align: right;">-95.3</td>
+<td style="text-align: right;">21.5</td>
+<td style="text-align: right;">7.6</td>
+<td style="text-align: right;">3.8</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">2 regimes</td>
+<td style="text-align: right;">-984.8</td>
+<td style="text-align: right;">0.0</td>
+<td style="text-align: right;">0.0</td>
+<td style="text-align: right;">5.3</td>
+<td style="text-align: right;">1.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">3 regimes</td>
+<td style="text-align: right;">-988.2</td>
+<td style="text-align: right;">-3.4</td>
+<td style="text-align: right;">5.5</td>
+<td style="text-align: right;">6.1</td>
+<td style="text-align: right;">1.7</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">4 regimes</td>
+<td style="text-align: right;">-988.8</td>
+<td style="text-align: right;">-4.1</td>
+<td style="text-align: right;">5.5</td>
+<td style="text-align: right;">6.4</td>
+<td style="text-align: right;">1.7</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>Two things stand out.</p>
+<p><strong>Regimes help a great deal.</strong> The log score improves by about 95 points. The single normal sets its risk limits far too close: its 1% limit is broken on 3.8% of days, against 1.4% for two regimes.</p>
+<p><strong>More regimes do not help.</strong> The scores for three and four regimes are within about one standard error of the score for two. On grounds of simplicity, two is the sensible choice.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">7</span>)</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>f <span class="ot">&lt;-</span> <span class="fu">hmm_gibbs_normal</span>(y[train], <span class="fu">prior</span>(<span class="dv">2</span>), <span class="dv">4000</span>, <span class="dv">1000</span>)</span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>mu <span class="ot">&lt;-</span> <span class="fu">colMeans</span>(f<span class="sc">$</span>mu)</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>sg <span class="ot">&lt;-</span> <span class="fu">colMeans</span>(f<span class="sc">$</span>sd)</span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>lim <span class="ot">&lt;-</span> <span class="fu">apply</span>(pred[[<span class="dv">1</span>]]<span class="sc">$</span>state[test, ], <span class="dv">1</span>, \(p) {</span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">uniroot</span>(\(v) <span class="fu">sum</span>(p <span class="sc">*</span> <span class="fu">pnorm</span>(v, mu, sg)) <span class="sc">-</span> .<span class="dv">05</span>, <span class="fu">c</span>(<span class="sc">-</span><span class="dv">15</span>, <span class="dv">5</span>))<span class="sc">$</span>root</span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>}) <span class="co"># at posterior means</span></span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>v <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">day =</span> day[test], <span class="at">y =</span> y[test], lim)</span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(v, <span class="fu">aes</span>(day)) <span class="sc">+</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="fu">aes</span>(<span class="at">y =</span> y), <span class="at">colour =</span> <span class="st">"#a9b8c8"</span>, <span class="at">linewidth =</span> .<span class="dv">35</span>) <span class="sc">+</span></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="fu">qnorm</span>(.<span class="dv">05</span>, <span class="fu">mean</span>(y[train]), <span class="fu">sd</span>(y[train])), <span class="at">linetype =</span> <span class="dv">2</span>) <span class="sc">+</span></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="fu">aes</span>(<span class="at">y =</span> lim), <span class="at">colour =</span> state_col[[<span class="st">"1"</span>]], <span class="at">linewidth =</span> .<span class="dv">9</span>) <span class="sc">+</span></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(</span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">data =</span> <span class="fu">subset</span>(v, y <span class="sc">&lt;</span> lim),</span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    <span class="fu">aes</span>(<span class="at">y =</span> y),</span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">colour =</span> state_col[[<span class="st">"2"</span>]],</span>
+<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">size =</span> <span class="fl">1.9</span></span>
+<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"Daily return, %"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div id="fig-var" class="quarto-float quarto-figure quarto-figure-center anchored" alt="The unseen days with one-day-ahead 5 percent limits. The HMM limit (blue) widens when the market becomes turbulent. The constant limit (dashed) is broken again and again in the last year. Red points are days that broke the HMM limit.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-var-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="14-case-study_files/figure-html/fig-var-1.png" class="img-fluid figure-img" style="width:100.0%" alt="The unseen days with one-day-ahead 5 percent limits. The HMM limit (blue) widens when the market becomes turbulent. The constant limit (dashed) is broken again and again in the last year. Red points are days that broke the HMM limit.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-var-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;4: The unseen days with one-day-ahead 5% limits. The HMM limit (blue) widens when the market becomes turbulent. The constant limit (dashed) is broken again and again in the last year. Red points are days that broke the HMM limit.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<div class="callout callout-style-default callout-important callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>What this does not show
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>The model forecasts <em>how much</em> prices may move, not <em>which way</em>. The means of the two regimes are small and uncertain. This is a statistics example, not investment advice.</p>
+</div>
+</div>
+</section>
+<section id="write-it-up" class="level2">
+<h2 class="anchored" data-anchor-id="write-it-up">9. Write it up</h2>
+<p>A methods and results paragraph for a paper might read as follows. Note what it contains: model, priors, computation, diagnostics, estimates with intervals, checks, and a limitation.</p>
+<blockquote class="blockquote">
+<p>We modelled daily log returns of the DAX (1991–1998, <span class="math inline">\(n=1859\)</span>) with a two-state hidden Markov model with normal emissions. Priors were <span class="math inline">\(\mu_j\sim\N(0,1)\)</span> and <span class="math inline">\(\sigma_j^2\sim\operatorname{InvGamma}(2.5,1)\)</span> on the percentage scale, with a Dirichlet prior favouring persistent regimes (<span class="math inline">\(A_{ii}=20\)</span>, <span class="math inline">\(A_{ij}=1\)</span>). We drew four chains of 5,000 iterations after 1,000 warm-up iterations with a Gibbs sampler that updates the state sequence jointly; all <span class="math inline">\(\widehat R\)</span> were below 1.01. Daily volatility was 0.74 (0.70, 0.78)% in the calm regime and 1.56 (1.44, 1.70)% in the turbulent regime (posterior median, 95% credible interval). In a holdout of 659 days the model improved the log predictive score by 95 over a normal model with constant variance, and its 5% risk limits were exceeded on 5.3% of days. Posterior predictive checks reproduced volatility clustering but not the single most extreme return.</p>
+</blockquote>
+</section>
+<section id="take-it-further" class="level2">
+<h2 class="anchored" data-anchor-id="take-it-further">Take it further</h2>
+<ol type="1">
+<li><strong>Heavier tails.</strong> Give each day a hidden scale <span class="math inline">\(w_t\sim\Ga(\nu/2,\nu/2)\)</span> with <span class="math inline">\(y_t\sim\N(\mu_j,\sigma_j^2/w_t)\)</span>. One extra line in the sampler turns the normal into a Student <span class="math inline">\(t\)</span>. Does the worst day become plausible?</li>
+<li><strong>Four markets.</strong> <code>EuStockMarkets</code> also holds the SMI, CAC and FTSE. Do their turbulent regimes coincide? Fit each separately first, then one HMM with a four-dimensional normal emission.</li>
+<li><strong>Prior sensitivity.</strong> Repeat the analysis with <span class="math inline">\(A_{ii}=1\)</span> and <span class="math inline">\(A_{ii}=100\)</span>. What changes, and what does not?</li>
+<li><strong>Time-varying switching.</strong> Let <span class="math inline">\(\operatorname{logit}\gamma_{12}\)</span> depend on yesterday’s <span class="math inline">\(|y_t|\)</span>. The Dirichlet update no longer applies. Which sampler would you use for that block?</li>
+</ol>
+<details>
+<summary>
+Hints
+</summary>
+<ol type="1">
+<li><span class="math inline">\(w_t\mid\cdot\sim\Ga\bigl(\frac{\nu+1}2,\,\frac\nu2+\frac{(y_t-\mu_{z_t})^2}{2\sigma_{z_t}^2}\bigr)\)</span>. Weight each observation by <span class="math inline">\(w_t\)</span> in the sums.</li>
+<li>Metropolis within Gibbs, or a Pólya–gamma augmentation. The first is simpler.</li>
+</ol>
+</details>
+
+
+</section>
+
+<a onclick="window.scrollTo(0, 0); return false;" role="button" id="quarto-back-to-top"><i class="bi bi-arrow-up"></i> Back to top</a></main> <!-- /main -->
+<script>
+(function () {
+  var m = document.querySelector('meta[name="quarto:offset"]');
+  var s = document.createElement("script");
+  s.src = (m ? m.content : "./") + "assets/viz.js"; document.body.appendChild(s);
+})();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/donniezvadah\.github\.io\/R_programming\/");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+            // target, if specified
+            link.setAttribute("target", "_blank");
+            if (link.getAttribute("rel") === null) {
+              link.setAttribute("rel", "noopener");
+            }
+            describeNewWindow(link);
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../hmm/13-comparison.html" class="pagination-link" aria-label="13. All methods compared">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">13. All methods compared</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>© 2025–2026 Donald Zvada and Dr Precious Mdlongwa</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+<p>Built with Quarto, R and Rcpp</p>
+</div>
+  </div>
+</footer>
+
+
+
+
+<script src="../site_libs/quarto-html/zenscroll-min.js"></script>
+</body></html>

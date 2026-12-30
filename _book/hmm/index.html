@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.10">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="description" content="One model, one real data set, and every serious method for learning its parameters: what each does, why it works, the code, and when to use it.">
+
+<title>Hidden Markov models, estimated every way – R Programming Course</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../hmm/01-foundations.html" rel="next">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-0745ed4d78e6c90a5e1d8dfd3b0a5473.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-9946e4e54e5c989eb6c413859b38e6ed.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<style>html{ scroll-behavior: smooth; }</style>
+<script>
+window.MathJax = { tex: { tags: "none", macros: {
+  Gam: "\\boldsymbol{\\Gamma}", lam: "\\boldsymbol{\\lambda}", del: "\\boldsymbol{\\delta}",
+  bx: "\\mathbf{x}", bz: "\\mathbf{z}", bth: "\\boldsymbol{\\theta}", bbeta: "\\boldsymbol{\\beta}",
+  E: "\\operatorname{E}", Var: "\\operatorname{Var}", Prob: "\\operatorname{Pr}", ind: ["\\mathbf{1}\\{#1\\}", 1],
+  Pois: "\\operatorname{Poisson}", Ga: "\\operatorname{Gamma}", Dir: "\\operatorname{Dirichlet}",
+  N: "\\operatorname{N}", KL: "\\operatorname{KL}"
+} }, options: { enableMenu: true } };
+</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../assets/fonts.css">
+<meta property="og:title" content="Hidden Markov models, estimated every way – R Programming Course">
+<meta property="og:description" content="One model, one real data set, and every serious method for learning its parameters: what each does, why it works, the code, and when to use it.">
+<meta property="og:image" content="https://donniezvadah.github.io/R_programming/hmm/index_files/figure-html/fig-quakes-1.png">
+<meta property="og:site_name" content="R Programming Course">
+<meta property="og:image:alt" content="Major earthquakes per year, 1900–2006. Busy decades and quiet decades cluster together, which independent Poisson counts would not do.">
+<meta property="og:image:height" content="836">
+<meta property="og:image:width" content="1980">
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../logo.webp" alt="Course logo" class="navbar-logo light-content">
+    <img src="../logo.webp" alt="Course logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">R Programming Course</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../1_Beginner_Level_R.html"> 
+<span class="menu-text">R course</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../hmm/index.html" aria-current="page"> 
+<span class="menu-text">Hidden Markov models</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../rcpp/index.html"> 
+<span class="menu-text">Rcpp and C++</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../bayes/index.html"> 
+<span class="menu-text">Bayesian statistics</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-more" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">More</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-more">    
+        <li>
+    <a class="dropdown-item" href="../appendix_resources.html">
+ <span class="dropdown-text">Code and data</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../authors.html">
+ <span class="dropdown-text">Authors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="https://github.com/Donniezvadah/R_programming">
+ <span class="dropdown-text">Source on GitHub</span></a>
+  </li>  
+    </ul>
+  </li>
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../hmm/index.html">Overview and notation</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/index.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Overview and notation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">The model</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/01-foundations.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">1. What an HMM is</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/02-likelihood.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">2. The likelihood</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Maximum likelihood</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/03-direct-ml.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">3. Direct maximisation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/04-em.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">4. EM (Baum–Welch)</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">Bayesian estimation</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/05-bayesian.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">5. The Bayesian HMM</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/06-metropolis.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">6. Metropolis–Hastings</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/07-gibbs.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">7. The Gibbs sampler</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/08-hmc.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">8. Hamiltonian Monte Carlo</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/09-variational.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">9. Variational Bayes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/10-particle.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">10. Particle methods</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/11-other-methods.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">11. More methods</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">Using the model</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/12-decoding-checking.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">12. Decoding and checking</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/13-comparison.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">13. All methods compared</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../hmm/14-case-study.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">14. Case study: markets</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#the-map" id="toc-the-map" class="nav-link active" data-scroll-target="#the-map">The map</a></li>
+  <li><a href="#the-data-we-use-throughout" id="toc-the-data-we-use-throughout" class="nav-link" data-scroll-target="#the-data-we-use-throughout">The data we use throughout</a></li>
+  <li><a href="#notation" id="toc-notation" class="nav-link" data-scroll-target="#notation">Notation</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Hidden Markov models, estimated every way</h1>
+<p class="subtitle lead">One model, one real data set, and every serious method for learning its parameters: what each does, why it works, the code, and when to use it.</p>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>Some systems have moods. A volcano is quiet or restless, a market is calm or turbulent, a neuron is resting or firing. You never see the mood. You see the counts, prices or voltages it produces. A <strong>hidden Markov model</strong> (HMM) is the standard mathematical description of that situation, and <strong>estimation</strong> means working backwards from what you saw to the numbers that drive the moods.</p>
+<div data-viz="hmm-live" data-controls="full"></div>
+<p>Move the two means closer together and watch the colours turn muddy. Overlapping states are what make estimation hard, and they are why this section needs more than one method.</p>
+<section id="the-map" class="level2">
+<h2 class="anchored" data-anchor-id="the-map">The map</h2>
+<div class="diagram" style="overflow-x:auto"><svg viewbox="0 0 1000 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Map of estimation methods: maximum likelihood, posterior sampling, approximation, and special-purpose methods" style="width:100%;min-width:620px;height:auto;font-family:'Schibsted Grotesk',system-ui,sans-serif"><rect x="370" y="14" width="260" height="66" rx="4" fill="#16243b" stroke="#16243b" stroke-width="2"></rect><text x="500.0" y="42.0" font-size="17" fill="#fff" font-weight="700" text-anchor="middle">Likelihood L(θ)</text><text x="500.0" y="65.0" font-size="14.5" fill="#fff" font-weight="500" text-anchor="middle">the forward algorithm</text><line x1="500" y1="82" x2="133.8" y2="121.1" stroke="#2456a6" stroke-width="2.2"></line><polygon points="125,122 134.5,116.5 135.5,125.4" fill="#2456a6"></polygon><rect x="14" y="124" width="222" height="44" rx="4" fill="#2456a6" stroke="#2456a6" stroke-width="2"></rect><text x="125.0" y="152.0" font-size="17" fill="#fff" font-weight="700" text-anchor="middle">Maximise it</text><rect x="14" y="180" width="222" height="60" rx="4" fill="#fff" stroke="#2456a6" stroke-width="2"></rect><text x="125.0" y="205.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Direct maximisation</text><text x="125.0" y="228.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">nlm, optim</text><rect x="14" y="250" width="222" height="60" rx="4" fill="#fff" stroke="#2456a6" stroke-width="2"></rect><text x="125.0" y="275.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">EM / Baum–Welch</text><text x="125.0" y="298.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">closed-form steps</text><rect x="14" y="320" width="222" height="60" rx="4" fill="#fff" stroke="#2456a6" stroke-width="2"></rect><text x="125.0" y="345.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Online EM</text><text x="125.0" y="368.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">streaming data</text><line x1="500" y1="82" x2="383.4" y2="119.3" stroke="#c2385a" stroke-width="2.2"></line><polygon points="375,122 383.2,114.7 385.9,123.2" fill="#c2385a"></polygon><rect x="264" y="124" width="222" height="44" rx="4" fill="#c2385a" stroke="#c2385a" stroke-width="2"></rect><text x="375.0" y="152.0" font-size="17" fill="#fff" font-weight="700" text-anchor="middle">Sample the posterior</text><rect x="264" y="180" width="222" height="60" rx="4" fill="#fff" stroke="#c2385a" stroke-width="2"></rect><text x="375.0" y="205.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Metropolis–Hastings</text><text x="375.0" y="228.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">needs only L</text><rect x="264" y="250" width="222" height="60" rx="4" fill="#fff" stroke="#c2385a" stroke-width="2"></rect><text x="375.0" y="275.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Gibbs + FFBS</text><text x="375.0" y="298.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">conjugate updates</text><rect x="264" y="320" width="222" height="60" rx="4" fill="#fff" stroke="#c2385a" stroke-width="2"></rect><text x="375.0" y="345.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">HMC / NUTS</text><text x="375.0" y="368.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">needs the gradient</text><rect x="264" y="390" width="222" height="60" rx="4" fill="#fff" stroke="#c2385a" stroke-width="2"></rect><text x="375.0" y="415.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Particle MCMC</text><text x="375.0" y="438.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">L estimated, not exact</text><line x1="500" y1="82" x2="616.6" y2="119.3" stroke="#d98e04" stroke-width="2.2"></line><polygon points="625,122 614.1,123.2 616.8,114.7" fill="#d98e04"></polygon><rect x="514" y="124" width="222" height="44" rx="4" fill="#d98e04" stroke="#d98e04" stroke-width="2"></rect><text x="625.0" y="152.0" font-size="17" fill="#16243b" font-weight="700" text-anchor="middle">Approximate it</text><rect x="514" y="180" width="222" height="60" rx="4" fill="#fff" stroke="#d98e04" stroke-width="2"></rect><text x="625.0" y="205.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Variational Bayes</text><text x="625.0" y="228.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">optimise a bound</text><rect x="514" y="250" width="222" height="60" rx="4" fill="#fff" stroke="#d98e04" stroke-width="2"></rect><text x="625.0" y="275.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Laplace</text><text x="625.0" y="298.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">a normal at the mode</text><rect x="514" y="320" width="222" height="60" rx="4" fill="#fff" stroke="#d98e04" stroke-width="2"></rect><text x="625.0" y="345.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Stochastic gradients</text><text x="625.0" y="368.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">very long series</text><line x1="500" y1="82" x2="866.2" y2="121.1" stroke="#1b6e4f" stroke-width="2.2"></line><polygon points="875,122 864.5,125.4 865.5,116.5" fill="#1b6e4f"></polygon><rect x="764" y="124" width="222" height="44" rx="4" fill="#1b6e4f" stroke="#1b6e4f" stroke-width="2"></rect><text x="875.0" y="152.0" font-size="17" fill="#fff" font-weight="700" text-anchor="middle">Go around it</text><rect x="764" y="180" width="222" height="60" rx="4" fill="#fff" stroke="#1b6e4f" stroke-width="2"></rect><text x="875.0" y="205.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Moments, spectral</text><text x="875.0" y="228.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">match summaries</text><rect x="764" y="250" width="222" height="60" rx="4" fill="#fff" stroke="#1b6e4f" stroke-width="2"></rect><text x="875.0" y="275.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">Composite likelihood</text><text x="875.0" y="298.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">pairs of points</text><rect x="764" y="320" width="222" height="60" rx="4" fill="#fff" stroke="#1b6e4f" stroke-width="2"></rect><text x="875.0" y="345.0" font-size="16" fill="#16243b" font-weight="700" text-anchor="middle">ABC</text><text x="875.0" y="368.0" font-size="14.5" fill="#54657a" font-weight="500" text-anchor="middle">simulate and compare</text></svg></div>
+<p>Everything starts from the likelihood. You can maximise it, sample from the posterior it defines, approximate that posterior, or avoid the likelihood altogether.</p>
+<table class="caption-top table">
+<caption>The estimation methods in this section.</caption>
+<thead>
+<tr class="header">
+<th>Chapter</th>
+<th>Method</th>
+<th>You get</th>
+<th>Read it when</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="../hmm/03-direct-ml.html">3</a></td>
+<td>Direct maximisation</td>
+<td>A point estimate and standard errors</td>
+<td>You want a fast answer with intervals</td>
+</tr>
+<tr class="even">
+<td><a href="../hmm/04-em.html">4</a></td>
+<td>EM, or Baum–Welch</td>
+<td>A point estimate</td>
+<td>You want a stable climb with no tuning</td>
+</tr>
+<tr class="odd">
+<td><a href="../hmm/06-metropolis.html">6</a></td>
+<td>Metropolis–Hastings</td>
+<td>Posterior draws</td>
+<td>You can compute the likelihood and nothing else</td>
+</tr>
+<tr class="even">
+<td><a href="../hmm/07-gibbs.html">7</a></td>
+<td>Gibbs with FFBS</td>
+<td>Posterior draws of parameters and states</td>
+<td>Your priors are conjugate</td>
+</tr>
+<tr class="odd">
+<td><a href="../hmm/08-hmc.html">8</a></td>
+<td>Hamiltonian Monte Carlo, NUTS</td>
+<td>Posterior draws with little autocorrelation</td>
+<td>You have many continuous parameters</td>
+</tr>
+<tr class="even">
+<td><a href="../hmm/09-variational.html">9</a></td>
+<td>Variational Bayes</td>
+<td>A fast approximate posterior</td>
+<td>Speed matters more than exact uncertainty</td>
+</tr>
+<tr class="odd">
+<td><a href="../hmm/10-particle.html">10</a></td>
+<td>Particle filter, particle MCMC, SMC samplers</td>
+<td>Posterior draws from a noisy likelihood; the evidence</td>
+<td>The hidden state is continuous, the model is non-linear, or you compare models</td>
+</tr>
+<tr class="even">
+<td><a href="../hmm/11-other-methods.html">11</a></td>
+<td>Moments, spectral, composite likelihood, ABC, online EM, tempering, reversible jump, infinite HMMs and others</td>
+<td>It depends</td>
+<td>None of the above fits</td>
+</tr>
+<tr class="odd">
+<td><a href="../hmm/13-comparison.html">13</a></td>
+<td>All of them, side by side</td>
+<td>A recommendation</td>
+<td>You need to choose</td>
+</tr>
+<tr class="even">
+<td><a href="../hmm/14-case-study.html">14</a></td>
+<td>A full analysis of stock market data</td>
+<td>A template for your own work</td>
+<td>You are ready to use this</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="the-data-we-use-throughout" class="level2">
+<h2 class="anchored" data-anchor-id="the-data-we-use-throughout">The data we use throughout</h2>
+<p>The running example is the number of major earthquakes (magnitude 7 or more) in the world each year from 1900 to 2006. It is the standard teaching series for Poisson HMMs <span class="citation" data-cites="zucchini2016">(<a href="#ref-zucchini2016" role="doc-biblioref">Zucchini et al. 2016</a>)</span>, which lets us check our code against published results.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show the plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(earthquakes, <span class="fu">aes</span>(year, count)) <span class="sc">+</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="fu">mean</span>(x), <span class="at">linetype =</span> <span class="dv">2</span>, <span class="at">colour =</span> muted) <span class="sc">+</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">colour =</span> <span class="st">"#a9b8c8"</span>) <span class="sc">+</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">size =</span> <span class="fl">1.9</span>) <span class="sc">+</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"text"</span>,</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">x =</span> <span class="dv">2004</span>,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">y =</span> <span class="fu">mean</span>(x) <span class="sc">+</span> <span class="dv">2</span>,</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">label =</span> <span class="st">"mean 19.4"</span>,</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">colour =</span> muted,</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">family =</span> <span class="st">"Course"</span>,</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">size =</span> <span class="fl">4.4</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">"Major earthquakes"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div id="fig-quakes" class="quarto-float quarto-figure quarto-figure-center anchored" alt="Major earthquakes per year, 1900–2006. Busy decades and quiet decades cluster together, which independent Poisson counts would not do.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-quakes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="index_files/figure-html/fig-quakes-1.png" class="img-fluid figure-img" style="width:100.0%" alt="Major earthquakes per year, 1900–2006. Busy decades and quiet decades cluster together, which independent Poisson counts would not do.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-quakes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Major earthquakes per year, 1900–2006. Busy decades and quiet decades cluster together, which independent Poisson counts would not do.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>The mean is 19.36 and the variance is 51.57. A Poisson variable has equal mean and variance, so one Poisson distribution cannot describe these counts. Two or three hidden regimes can.</p>
+</section>
+<section id="notation" class="level2">
+<h2 class="anchored" data-anchor-id="notation">Notation</h2>
+<p>The same symbols are used on every page.</p>
+<div id="tbl-notation" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-notation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Notation for the HMM section.
+</figcaption>
+<div aria-describedby="tbl-notation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 31%">
+<col style="width: 68%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Symbol</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(n\)</span>, <span class="math inline">\(m\)</span></td>
+<td style="text-align: left;">Number of time points; number of hidden states</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(\bx = (x_1,\dots,x_n)\)</span></td>
+<td style="text-align: left;">Observations</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(\bz = (z_1,\dots,z_n)\)</span></td>
+<td style="text-align: left;">Hidden states, <span class="math inline">\(z_t \in \{1,\dots,m\}\)</span></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(\Gam = (\gamma_{ij})\)</span></td>
+<td style="text-align: left;">Transition matrix, <span class="math inline">\(\gamma_{ij} = \Prob(z_{t+1}=j \mid z_t = i)\)</span></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(\del\)</span></td>
+<td style="text-align: left;">Initial distribution, <span class="math inline">\(\delta_j = \Prob(z_1 = j)\)</span></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(\lam = (\lambda_1,\dots,\lambda_m)\)</span></td>
+<td style="text-align: left;">State-dependent Poisson means</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(\bth = (\lam, \Gam)\)</span></td>
+<td style="text-align: left;">All unknown parameters</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(p_j(x)\)</span>, <span class="math inline">\(\mathbf{P}(x)\)</span></td>
+<td style="text-align: left;">Probability of count <span class="math inline">\(x\)</span> in state <span class="math inline">\(j\)</span>; the diagonal matrix of these</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(\phi_t(j)\)</span></td>
+<td style="text-align: left;">Filtered probability, <span class="math inline">\(\Prob(z_t=j\mid x_1,\dots,x_t)\)</span></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(u_t(j)\)</span>, <span class="math inline">\(v_t(i,j)\)</span></td>
+<td style="text-align: left;">Smoothed probability of state <span class="math inline">\(j\)</span> at <span class="math inline">\(t\)</span>; of a move <span class="math inline">\(i\to j\)</span> from <span class="math inline">\(t\)</span> to <span class="math inline">\(t+1\)</span></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(\mathbf w = (\boldsymbol\eta, \boldsymbol\tau)\)</span></td>
+<td style="text-align: left;">Working parameters, free to take any real value: <span class="math inline">\(\eta_j=\log\lambda_j\)</span>, <span class="math inline">\(\tau_{ij}=\log(\gamma_{ij}/\gamma_{ii})\)</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Download the code
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>All functions live in two files: <a href="code/hmm_core.R">hmm_core.R</a> in plain R and <a href="code/hmm_samplers.cpp">hmm_samplers.cpp</a> in C++. The chapters show these files piece by piece, so what you read is what ran.</p>
+</div>
+</div>
+<div class="callout callout-style-default callout-tip callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Before you start
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>You need basic probability (conditional probability, the Poisson distribution) and matrix multiplication. For the Bayesian chapters, read <a href="../bayes/01-foundations.html">Learning from data</a> first. For the C++, read <a href="../rcpp/01-first-function.html">Your first C++ function</a>.</p>
+</div>
+</div>
+
+
+
+</section>
+
+<a onclick="window.scrollTo(0, 0); return false;" role="button" id="quarto-back-to-top"><i class="bi bi-arrow-up"></i> Back to top</a><div id="quarto-appendix" class="default"><section class="quarto-appendix-contents" role="doc-bibliography" id="quarto-bibliography"><h2 class="anchored quarto-appendix-heading">References</h2><div id="refs" class="references csl-bib-body hanging-indent" role="list">
+<div id="ref-zucchini2016" class="csl-entry" role="listitem">
+Zucchini, Walter, Iain L. MacDonald, and Roland Langrock. 2016. <em>Hidden <span>Markov</span> Models for Time Series: An Introduction Using <span>R</span></em>. 2nd ed. CRC Press. <a href="https://doi.org/10.1201/b20790">https://doi.org/10.1201/b20790</a>.
+</div>
+</div></section></div></main> <!-- /main -->
+<script>
+(function () {
+  var m = document.querySelector('meta[name="quarto:offset"]');
+  var s = document.createElement("script");
+  s.src = (m ? m.content : "./") + "assets/viz.js"; document.body.appendChild(s);
+})();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/donniezvadah\.github\.io\/R_programming\/");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+            // target, if specified
+            link.setAttribute("target", "_blank");
+            if (link.getAttribute("rel") === null) {
+              link.setAttribute("rel", "noopener");
+            }
+            describeNewWindow(link);
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../hmm/01-foundations.html" class="pagination-link" aria-label="1. What an HMM is">
+        <span class="nav-page-text">1. What an HMM is</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>© 2025–2026 Donald Zvada and Dr Precious Mdlongwa</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+<p>Built with Quarto, R and Rcpp</p>
+</div>
+  </div>
+</footer>
+
+
+
+
+<script src="../site_libs/quarto-html/zenscroll-min.js"></script>
+</body></html>
