@@ -1,662 +1,345 @@
 ---
-title: "Time Series Analysis and Forecasting of Air Passengers"
-author: Donnie
-runtime: shiny
-format: 
-  html:
-    code-tools: true
-    code-fold: false
-    execute:
-      echo: true
-      warning: false
-      message: false
-      cache: false
+title: "Case study: forecasting air passengers"
+subtitle: "A complete SARIMA analysis by Donald Zvada: explore, transform, identify, estimate, check, forecast and evaluate."
 ---
 
+```{r}
+#| include: false
+source("assets/theme.R")
+options(digits = 6)
+```
 
-## Abstract
-This report presents a comprehensive and mathematically detailed time series analysis...
+Forecasting monthly airline passenger numbers matters for planning, scheduling and allocating resources. This report works through the whole process on a classic data set and follows the Box–Jenkins approach [@box2015].
 
+| Step | Question |
+|---|---|
+| 1. Explore | What do trend, seasonality and variance look like? |
+| 2. Transform | Is the variance constant? |
+| 3. Difference | Is the mean constant? |
+| 4. Identify | Which ARIMA orders do the ACF and PACF suggest? |
+| 5. Estimate and compare | Which candidate fits best? |
+| 6. Check | Are the residuals white noise? |
+| 7. Forecast and evaluate | How well does it predict months it has not seen? |
 
-## 1. Introduction
-
-Forecasting monthly airline passenger volumes is essential for planning, scheduling, and resource allocation. 
-This report demonstrates a complete, mathematically rigorous workflow following the SORS6102 project brief.
-
-The objectives include:
-
-1. Data description and preparation  
-2. Exploratory analysis (trend, seasonality, variance)  
-3. Stationarity testing  
-4. Model identification (ACF/PACF, differencing)  
-5. ARIMA/SARIMA estimation  
-6. Residual diagnostics  
-7. Forecasting (with back-transformation)  
-8. Evaluation of accuracy  
-9. Interpretation and recommendations  
-
----
-
-## 2. Data and Setup
+## 1. Data
 
 ```{r}
 library(forecast)
 library(tseries)
 library(ggplot2)
-library(lmtest)
-library(kableExtra)
-library(dplyr)
 
 data("AirPassengers")
 ts_data <- AirPassengers
 ```
-```{r libraries, message=FALSE, warning=FALSE}
-# Required libraries
-library(ggplot2)
-library(viridis)       # colorblind-friendly palette
-library(extrafont)     # for Times New Roman fonts
 
-# If running for the first time (uncomment)
-# extrafont::font_import()
-# extrafont::loadfonts(device="pdf")
-
-# Load data
-data("AirPassengers")
-ts_data <- AirPassengers
-```
-The dataset consists of **144 monthly observations** from **Jan 1949 – Dec 1960**, with frequency 12.
-
-A raw plot shows increasing variance and multiplicative seasonality:
+The series holds 144 monthly totals, in thousands of international passengers, from January 1949 to December 1960.
 
 ```{r}
+#| label: fig-raw
+#| fig-cap: "Monthly airline passengers. The trend rises, the pattern repeats every year, and the swings grow with the level."
+#| fig-height: 3.8
 autoplot(ts_data) +
-  ggtitle("Monthly AirPassengers") +
-  ylab("Passengers")
+  labs(x = NULL, y = "Passengers (thousands)")
 ```
 
+The growing swings mean that seasonality is **multiplicative**: it acts as a percentage of the level, not as a fixed amount.
 
+## 2. Transformation
 
-```{r plot, message=FALSE, warning=FALSE}
-library(ggplot2)
-library(viridis)
-
-data("AirPassengers")
-ts_data <- AirPassengers
-
-ggplot(
-    data = NULL,
-    aes(x = as.numeric(time(ts_data)),
-        y = as.numeric(ts_data))
-  ) +
-  geom_line(color = viridis(1, option = "C"), size = 1.1) +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background  = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text  = element_text(size = 12),
-    axis.line  = element_line(color = "black", linewidth = 0.4),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85"),
-    legend.position = "none",
-    plot.margin = margin(10,10,10,10)
-  ) +
-  labs(
-    x = "Year",
-    y = "Number of Passengers"
-  )
-```
-
-
-
----
-
-## 3. Transformation
-
-Variance increases with level, so we apply a log transform:
+The variance rises with the level, so we take logs:
 
 $$
-Y_t = \log(X_t)
+Y_t=\log(X_t).
 $$
+
+Percentages on the original scale become constant amounts on the log scale.
 
 ```{r}
+#| label: fig-log
+#| fig-cap: "After taking logs, the seasonal swings have about the same height every year."
+#| fig-height: 3.6
 log_ts <- log(ts_data)
-autoplot(log_ts)
-```
-Or 
-
-```{r logplot, message=FALSE, warning=FALSE}
-log_ts <- log(ts_data)
-
 autoplot(log_ts) +
-  geom_line(color = viridis(1, option = "C"), linewidth = 1.1) +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background  = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text  = element_text(size = 12),
-    axis.line  = element_line(color = "black", linewidth = 0.4),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85"),
-    legend.position = "none",
-    plot.margin = margin(10,10,10,10)
-  ) +
-  labs(
-    x = "Year",
-    y = "Log(Passengers)"
-  )
+  labs(x = NULL, y = "log(passengers)")
 ```
----
 
-## 4. STL Decomposition
+### STL decomposition
+
+STL splits the series into trend, seasonal pattern and remainder.
 
 ```{r}
-stl_fit <- stl(log_ts, s.window="periodic")
-autoplot(stl_fit)
-```
-
-Or 
-
-```{r stlplot, message=FALSE, warning=FALSE}
-
+#| label: fig-stl
+#| fig-cap: "STL decomposition of the logged series. Every grey bar at the right stands for the same amount, so a long bar marks a small component."
+#| fig-height: 6
 stl_fit <- stl(log_ts, s.window = "periodic")
-
-autoplot(stl_fit) +
-  scale_color_viridis_d(option = "C") +
-  scale_fill_viridis_d(option = "C") +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background  = element_rect(fill = "white", color = NA),
-    strip.background = element_rect(fill = "white"),
-    strip.text       = element_text(face = "bold", size = 13, family = "serif"),
-    axis.title       = element_text(face = "bold", size = 14),
-    axis.text        = element_text(size = 12),
-    axis.line        = element_line(color = "black", linewidth = 0.4),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85"),
-    legend.position  = "none",
-    plot.margin      = margin(10,10,10,10)
-  ) +
-  labs(
-    x = "Year",
-    y = "Value"
-  )
+autoplot(stl_fit) + labs(x = NULL)
 ```
 
-Trend and seasonal components are clearly visible.
+Trend and seasonality are both strong, and little is left over.
 
----
+## 3. Stationarity and differencing
 
-## 5. Stationarity and Differencing
-
-ADF test on the logged data:
+An ARIMA model needs a series whose mean and variance do not change over time.
 
 ```{r}
 adf.test(log_ts)
 ```
 
-Not stationary → apply first and seasonal differencing:
-
-$$
-\nabla (1 - B^{12}) Y_t = (1 - B)(1 - B^{12}) Y_t
-$$
+::: {.callout-warning}
+## Read this test with care
+The augmented Dickey–Fuller test rejects a unit root ($p\le0.01$). It is tempting to conclude that the series is stationary, but the plot plainly shows that it is not. `adf.test()` allows for a straight-line trend, so rejection means at most "stationary *around a line*". It also knows nothing about the seasonal cycle. The question we need answered is how many differences to take.
+:::
 
 ```{r}
-d1s <- diff(diff(log_ts), lag=12)
+c(seasonal = nsdiffs(log_ts), ordinary = ndiffs(diff(log_ts, lag = 12)))
+```
+
+One seasonal and one ordinary difference:
+
+$$
+\nabla\nabla_{12}Y_t=(1-B)(1-B^{12})Y_t ,
+$$
+
+where $B$ is the backshift operator, $BY_t=Y_{t-1}$.
+
+```{r}
+#| label: fig-diff
+#| fig-cap: "The differenced series fluctuates around zero with steady variance. There is no trend or seasonal pattern left to see."
+#| fig-height: 3.4
+d1s <- diff(diff(log_ts, lag = 12))
+autoplot(d1s) + labs(x = NULL, y = "Differenced log(passengers)")
+```
+
+```{r}
 adf.test(d1s)
 ```
 
----
+Now the test and the plot agree.
 
-
-## 6. ACF and PACF Analysis
-
-To identify ARIMA orders, we examine ACF and PACF of the differenced series:
+## 4. Identification with ACF and PACF
 
 ```{r}
-par(mfrow=c(1,2))
-Acf(d1s, main="ACF of Differenced Series")
-Pacf(d1s, main="PACF of Differenced Series")
-par(mfrow=c(1,1))
+#| label: fig-acf
+#| fig-cap: "Autocorrelation and partial autocorrelation of the differenced series. Lags are in months. Dashed lines are 95% limits for white noise."
+#| fig-height: 3.8
+ggAcf(d1s, lag.max = 36) +
+  labs(title = "ACF") +
+  ggPacf(d1s, lag.max = 36) +
+  labs(title = "PACF")
 ```
 
-Or 
+- The ACF has a large spike at lag 1 and little after it, which suggests a non-seasonal MA(1).
+- It has another large spike at lag 12 and nothing at lag 24, which suggests a seasonal MA(1).
+- The PACF shows several smaller spikes and no clean cut-off, which fits moving averages better than autoregressions.
+- A few other lags just cross the limits. With 36 lags, one or two will do so by chance.
 
-```{r acf_pacf, message=FALSE, warning=FALSE}
-
-# ACF plot
-p_acf <- ggAcf(d1s) +
-  scale_color_viridis_d(option = "C") +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background  = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text  = element_text(size = 12),
-    plot.title = element_text(face = "bold", size = 14),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85")
-  ) +
-  labs(title = "ACF of Differenced Series")
-
-# PACF plot
-p_pacf <- ggPacf(d1s) +
-  scale_color_viridis_d(option = "C") +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background  = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text  = element_text(size = 12),
-    plot.title = element_text(face = "bold", size = 14),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85")
-  ) +
-  labs(title = "PACF of Differenced Series")
-
-# Display side-by-side
-library(gridExtra)
-grid.arrange(p_acf, p_pacf, ncol = 2)
-```
-
-**Interpretation:**
-
-- Seasonal spikes at lag 12 suggest seasonal differencing was needed.
-- ACF tailing + PACF significant at lag 1 suggests an MA(1) component.
-- Seasonal MA(1) at lag 12 is also likely.
-
-These patterns support the *Airline Model*:
+Together these point to the famous **airline model**:
 
 $$
-\text{ARIMA}(0,1,1)(0,1,1)_{12}
+\text{ARIMA}(0,1,1)(0,1,1)_{12}.
 $$
 
----
+## 5. Estimation and comparison
 
-## 7. Model Estimation
+$$
+(1-B)(1-B^{12})Y_t=(1+\theta_1B)(1+\Theta_1B^{12})\,\varepsilon_t,\qquad \varepsilon_t\sim\N(0,\sigma^2),
+$$ {#eq-airline}
 
-### 7.1 Fit the canonical Airline Model
+where $\theta_1$ is the non-seasonal and $\Theta_1$ the seasonal moving-average coefficient.
 
 ```{r}
-fit_airline <- Arima(log_ts, order=c(0,1,1), seasonal=c(0,1,1))
+fit_airline <- Arima(log_ts, order = c(0, 1, 1), seasonal = c(0, 1, 1))
 summary(fit_airline)
 ```
 
-Model equations:
-
-$$
-(1 - B)(1 - B^{12})Y_t = (1 + \theta_1 B)(1 + \Theta_1 B^{12}) \varepsilon_t
-$$
-
-Where:
-
-- $\theta_1$ = non-seasonal MA(1)
-- $\Theta_1$ = seasonal MA(1)
-
----
-
-## 7.2 Fit alternative SARIMA models
-
-```{r}
-fit_alt1 <- Arima(log_ts, order=c(2,1,1), seasonal=c(0,1,1))
-fit_alt2 <- Arima(log_ts, order=c(0,1,1), seasonal=c(1,1,1))
-```
-
----
-
-## 7.3 Model Comparison
+Compare it with two richer models.
 
 ```{r}
 models <- list(
-  Airline = fit_airline,
-  Alt1 = fit_alt1,
-  Alt2 = fit_alt2
+  `Airline: (0,1,1)(0,1,1)` = fit_airline,
+  `(2,1,1)(0,1,1)` = Arima(log_ts, order = c(2, 1, 1), seasonal = c(0, 1, 1)),
+  `(0,1,1)(1,1,1)` = Arima(log_ts, order = c(0, 1, 1), seasonal = c(1, 1, 1))
 )
 
-model_table <- data.frame(
-  Model = names(models),
-  AIC  = sapply(models, AIC),
-  # AICc = sapply(models, forecast::AICc),
-  BIC  = sapply(models, BIC)
+knitr::kable(
+  data.frame(
+    Model = names(models),
+    AIC = sapply(models, AIC),
+    AICc = sapply(models, \(m) m$aicc),
+    BIC = sapply(models, BIC)
+  ),
+  digits = 1,
+  row.names = FALSE,
+  caption = "Model selection criteria. Smaller is better."
 )
-
-kable(model_table, caption="Model Selection Criteria") %>% kable_styling(full_width=FALSE)
 ```
+
+The airline model is best on all three criteria, and it is also the simplest.
+
+## 6. Residual diagnostics
+
+If the model is adequate, its residuals are white noise: no autocorrelation, no seasonality, and roughly normal.
+
 ```{r}
-library(forecast)
-
-fit_alt1 <- Arima(log_ts, order=c(2,1,1), seasonal=c(0,1,1))
-fit_alt2 <- Arima(log_ts, order=c(0,1,1), seasonal=c(1,1,1))
-
-models <- list(
-  Airline = fit_airline,
-  Alt1 = fit_alt1,
-  Alt2 = fit_alt2
-)
-
-model_table <- data.frame(
-  Model = names(models),
-  AIC  = sapply(models, AIC),
-  # AICc = sapply(models, forecast::AICc),
-  BIC  = sapply(models, BIC)
-)
-
-model_table
-```
-
-**Conclusion:**  
-The Airline Model often achieves the lowest AICc and is preferred for this dataset.
-
----
-
-## 8. Residual Diagnostics
-
-```{r residuals, message=FALSE, warning=FALSE}
-# Residuals
+#| label: fig-resid
+#| fig-cap: "Residuals of the airline model: over time, their autocorrelation, and their distribution against a normal curve."
+#| fig-height: 5.6
 res <- residuals(fit_airline)
 
-# --- 1. Residual Time Series Plot ---
-p1 <- autoplot(res) +
-  geom_line(color = viridis(1, option = "C"), linewidth = 1) +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text = element_text(size = 12),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85")
+p_time <- autoplot(res) + labs(x = NULL, y = "Residual")
+p_acf <- ggAcf(res, lag.max = 36) + labs(title = NULL)
+p_hist <- ggplot(data.frame(r = as.numeric(res)), aes(r)) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    bins = 20,
+    fill = "#a9c0e0",
+    colour = "white"
   ) +
-  labs(x = "Time", y = "Residuals")
-
-# --- 2. ACF Plot ---
-p2 <- ggAcf(res) +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text = element_text(size = 12),
-    plot.title = element_text(face = "bold", size = 14),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85")
+  stat_function(
+    fun = dnorm,
+    args = list(0, sd(res)),
+    colour = state_col[["2"]],
+    linewidth = 1
   ) +
-  labs(title = "ACF of Residuals")
+  labs(x = "Residual", y = "Density")
 
-# --- 3. Histogram with Density ---
-p3 <- ggplot(data.frame(res), aes(x = res)) +
-  geom_histogram(aes(y = ..density..),
-                 bins = 20,
-                 fill = viridis(1, option="C"), 
-                 color = "white",
-                 alpha = 0.9) +
-  geom_density(color = "black", linewidth = 1) +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background = element_rect(fill = "white", color = NA),
-    plot.background  = element_rect(fill = "white", color = NA),
-    axis.title = element_text(face = "bold", size = 14),
-    axis.text  = element_text(size = 12),
-    panel.grid.minor = element_blank(),
-    panel.grid.major = element_line(color = "gray85")
-  ) +
-  labs(x = "Residuals", y = "Density")
+p_time / (p_acf + p_hist)
+```
 
-# Arrange all three
-library(gridExtra)
-grid.arrange(p1, p2, p3, ncol = 3)
-
-# Print Ljung-Box Test:
+```{r}
 Box.test(res, lag = 24, type = "Ljung-Box", fitdf = 2)
 ```
 
-### Requirements for a valid model:
+The Ljung–Box test asks whether the first 24 autocorrelations are jointly zero. With $p=0.23$ there is no sign of anything left to model. The histogram has slightly heavier tails than a normal curve, so extreme months are a little more common than the model expects.
 
-1. Residuals ≈ white noise  
-2. Ljung–Box p-value > 0.05  
-3. No seasonal structure in residuals  
-4. Approximate normality  
+## 7. Forecasts
+
+Forecast on the log scale, then transform back.
 
 ```{r}
-Box.test(residuals(fit_airline), lag=24, type="Ljung-Box", fitdf=2)
-```
-
-If p-value > 0.05, no remaining autocorrelation.
-
----
-
-## 9. Forecasting
-
-We forecast in **log scale**, then back-transform.
-
-```{r forecast_plot, message=FALSE, warning=FALSE}
-
-
-# Forecast (already in log scale)
+#| label: fig-forecast
+#| fig-cap: "Forecasts for the next two years with 80% and 95% prediction intervals, on the log scale."
+#| fig-height: 3.8
 fcast <- forecast(fit_airline, h = 24, level = c(80, 95))
-
-# Convert autoplot output into ggplot and restyle it
-autoplot(fcast) +
-  scale_color_viridis_d(option = "C") +
-  scale_fill_viridis_d(option = "C", alpha = 0.6) +
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background  = element_rect(fill = "white", color = NA),
-    plot.background   = element_rect(fill = "white", color = NA),
-    axis.title        = element_text(face = "bold", size = 14),
-    axis.text         = element_text(size = 12),
-    axis.line         = element_line(color = "black", linewidth = 0.4),
-    panel.grid.minor  = element_blank(),
-    panel.grid.major  = element_line(color = "gray85"),
-    legend.position   = "none",
-    plot.margin       = margin(10,10,10,10)
-  ) +
-  labs(
-    x = "Year",
-    y = "Log(Passengers)"
-  )
+autoplot(fcast, fcol = state_col[["2"]], shadecols = c("#f3dde2", "#e3b3bf")) +
+  labs(x = NULL, y = "log(passengers)", title = NULL)
 ```
 
----
+### Back to passengers
 
-## 10. Back-Transformation to Original Scale
-
-Given:
+Exponentiating a forecast of the log gives the **median** on the original scale. If you need the **mean**, correct for the skewness of the log-normal distribution:
 
 $$
-\hat{X}_t = \exp(\hat{Y}_t)
+\underbrace{\hat X_t=\exp(\hat Y_t)}_{\text{median}},\qquad \underbrace{\widehat{\E}(X_t)=\exp\Bigl(\hat Y_t+\tfrac{1}{2}\hat\sigma_t^2\Bigr)}_{\text{mean}},
 $$
 
-Bias-adjusted mean forecast:
+where $\hat\sigma_t^2$ is the forecast variance at that horizon. In R, set `biasadj = TRUE`.
 
-$$
-E[X_t] = \exp\left(\hat{Y}_t + \frac{\sigma^2}{2}\right)
-$$
+## 8. Does it predict?
 
----
-
-## 11. Train-Test Evaluation
-
-Take last 24 months as the holdout set:
+Hold back the last 24 months, refit on the rest, and compare. To judge the errors we need a benchmark: the **seasonal naive** forecast simply repeats the last observed year.
 
 ```{r}
+#| label: tbl-errors
+#| tbl-cap: "Errors over 24 unseen months. MAE, RMSE and bias are in thousands of passengers; MAPE is a percentage."
 h <- 24
-train_ts <- window(log_ts, end=c(1958,12))
-test_ts  <- window(log_ts, start=c(1959,1))
+train_ts <- window(log_ts, end = c(1958, 12))
+test_ts <- window(log_ts, start = c(1959, 1))
 
-fit_train <- Arima(train_ts, order=c(0,1,1), seasonal=c(0,1,1))
-fcast_train <- forecast(fit_train, h=h)
-```
+fit_train <- Arima(train_ts, order = c(0, 1, 1), seasonal = c(0, 1, 1))
+fc <- forecast(fit_train, h = h)
 
-Back-transform:
-
-```{r}
-pred <- exp(fcast_train$mean)
 actual <- exp(test_ts)
-```
+pred <- exp(fc$mean)
+naive <- exp(snaive(train_ts, h = h)$mean)
 
-Compute error metrics:
+errors <- function(p) {
+  c(
+    MAE = mean(abs(p - actual)),
+    RMSE = sqrt(mean((p - actual)^2)),
+    MAPE = 100 * mean(abs(p - actual) / actual),
+    Bias = mean(p - actual)
+  )
+}
+knitr::kable(
+  rbind(`Airline model` = errors(pred), `Seasonal naive` = errors(naive)),
+  digits = 1
+)
+```
 
 ```{r}
-MAE <- mean(abs(pred - actual))
-RMSE <- sqrt(mean((pred - actual)^2))
-MAPE <- mean(abs((pred - actual)/actual)) * 100
-
-data.frame(MAE, RMSE, MAPE)
-```
-
----
-
-
-## 12. Forecast Plots on Original Scale
-
-We now compare forecasts with actual observations (last 24 months):
-
-```{r forecast_vs_actual, message=FALSE, warning=FALSE}
-
-# Reconstruct training and test data on original scale
-train_orig <- ts(exp(train_ts), start = start(train_ts), frequency = 12)
-test_orig  <- ts(exp(test_ts),  start = start(test_ts),  frequency = 12)
-pred_orig  <- ts(pred,          start = start(test_ts),  frequency = 12)
-
-# Plot
-ggplot() +
-  geom_line(aes(x = time(train_orig), y = train_orig, 
-                color = "Training"), linewidth = 1.1) +
-  geom_line(aes(x = time(test_orig), y = test_orig,  
-                color = "Actual Test"), linewidth = 1.1) +
-  geom_line(aes(x = time(pred_orig), y = pred_orig,  
-                color = "Forecast"), linewidth = 1.1) +
-
-  scale_color_viridis_d(option = "C") +
-
-  theme_minimal(base_family = "serif") +
-  theme(
-    panel.background  = element_rect(fill = "white", color = NA),
-    plot.background   = element_rect(fill = "white", color = NA),
-    axis.title        = element_text(face = "bold", size = 14),
-    axis.text         = element_text(size = 12),
-    axis.line         = element_line(color = "black", linewidth = 0.4),
-    legend.title      = element_blank(),
-    legend.position   = "bottom",
-    panel.grid.minor  = element_blank(),
-    panel.grid.major  = element_line(color = "gray85"),
-    plot.margin       = margin(10,10,10,10)
+#| label: fig-test
+#| fig-cap: "Forecasts against what happened. The seasonal shape is right, but growth was faster than the model expected, so the forecasts run low."
+#| fig-height: 4.2
+band <- data.frame(
+  t = as.numeric(time(pred)),
+  lo = as.numeric(exp(fc$lower[, 2])),
+  hi = as.numeric(exp(fc$upper[, 2]))
+)
+lines <- rbind(
+  data.frame(t = as.numeric(time(ts_data)), y = as.numeric(ts_data), k = "Actual"),
+  data.frame(t = band$t, y = as.numeric(pred), k = "Forecast")
+)
+ggplot(subset(lines, t >= 1955)) +
+  geom_ribbon(data = band, aes(t, ymin = lo, ymax = hi), fill = "#f0d3da") +
+  geom_line(aes(t, y, colour = k), linewidth = 1) +
+  scale_colour_manual(
+    values = c(Actual = ink, Forecast = state_col[["2"]]),
+    name = NULL
   ) +
-  labs(
-    x = "Year",
-    y = "Passengers"
-  )
+  labs(x = NULL, y = "Passengers (thousands)")
 ```
 
-The model tracks the upward trend and seasonal pattern well.
+The model halves the error of the naive benchmark, and the 95% interval covers every month. But the bias column tells the rest of the story: the forecasts are too low on average by the whole of the mean absolute error, which means that **every one of them was too low**. Passenger growth sped up after 1958, and a model that only sees the past cannot know that.
 
----
+## 9. Mathematical appendix
 
-## 13. Mathematical Appendix
-
-### 13.1 SARIMA Model Structure
-
-A general multiplicative SARIMA model is written as:
+### General SARIMA structure
 
 $$
-\Phi_P(B^s)\phi(B) \nabla^d \nabla_s^D X_t
-= \Theta_Q(B^s)\theta(B)\varepsilon_t,
+\Phi_P(B^s)\,\phi_p(B)\,\nabla^d\nabla_s^D\,Y_t=\Theta_Q(B^s)\,\theta_q(B)\,\varepsilon_t .
 $$
 
-where:
+| Symbol | Meaning |
+|---|---|
+| $\nabla=1-B$, $\nabla_s=1-B^s$ | Ordinary and seasonal differencing |
+| $\phi_p(B)$, $\theta_q(B)$ | Non-seasonal AR and MA polynomials |
+| $\Phi_P(B^s)$, $\Theta_Q(B^s)$ | Seasonal AR and MA polynomials |
 
-- $B$ is the backshift operator
-- $\nabla = 1-B$ is the differencing operator
-- $\nabla_s = 1-B^s$ is seasonal differencing
-- $\phi(B)$ and $\theta(B)$ are nonseasonal AR/MA polynomials
-- $\Phi_P(B^s)$ and $\Theta_Q(B^s)$ are seasonal AR/MA polynomials.
+The airline model sets $p=0,d=1,q=1$ and $P=0,D=1,Q=1$ with $s=12$.
 
-For the **Airline Model**:
+### Forecast recursion
 
-- $p = 0, d = 1, q = 1$
-- $P = 0, D = 1, Q = 1, s = 12$
-
-Thus:
+Multiply out both sides of @eq-airline:
 
 $$
-(1-B)(1-B^{12})Y_t = (1 + \theta_1 B)(1 + \Theta_1 B^{12})\varepsilon_t.
+Y_t=Y_{t-1}+Y_{t-12}-Y_{t-13}+\varepsilon_t+\theta_1\varepsilon_{t-1}+\Theta_1\varepsilon_{t-12}+\theta_1\Theta_1\varepsilon_{t-13}.
 $$
 
----
-
-### 13.2 Forecast Recursion
-
-One-step-ahead forecast:
+To forecast, move forward one month at a time. Replace future values of $Y$ by their forecasts and future errors by zero:
 
 $$
-\hat{Y}_{t+1|t} = 
-\sum_{i=1}^p \phi_i Y_{t+1-i}
-+ \sum_{j=1}^q \theta_j \hat{\varepsilon}_{t+1-j}
-+ \sum_{k=1}^P \Phi_k Y_{t+1-ks}
-+ \sum_{\ell=1}^Q \Theta_\ell \hat{\varepsilon}_{t+1-\ell s}.
+\hat Y_{n+1}=Y_n+Y_{n-11}-Y_{n-12}+\theta_1\hat\varepsilon_n+\Theta_1\hat\varepsilon_{n-11}+\theta_1\Theta_1\hat\varepsilon_{n-12}.
 $$
 
-For multistep forecasts, future residuals $\hat{\varepsilon}_{t+h}$ are set to 0.
+In words: take last month, add the change seen at the same time last year, and correct for recent mistakes.
 
----
+## 10. Discussion
 
-## 14. Discussion
+**Strengths.** Two coefficients capture both trend and seasonality. The residuals show no autocorrelation, and the model is easy to explain.
 
-### Model Performance
+**Limitations.** It uses no outside information, such as economic conditions or ticket prices. Long-range forecasts assume that recent growth continues.
 
-- The model captures both **trend** and **seasonality** with only two MA parameters.
-- Diagnostics confirm **no residual autocorrelation**, meaning model structure is adequate.
-- Forecasts follow the real series closely in the holdout period.
+**Recommendations**
 
-### Strengths
+1. Refit the model as new data arrive.
+2. Add explanatory variables (a SARIMAX model) if they are available for the future too.
+3. Compare with exponential smoothing and structural models for longer horizons.
+4. Use bootstrap intervals if the residuals are clearly not normal.
 
-- Simple, interpretable, historically successful model.
-- Performs extremely well for multiplicative seasonal series.
+## References
 
-### Limitations
+For a modern introduction to all of these methods, see @hyndman2018.
 
-- No external regressors included.
-- Long-term forecasts may underestimate structural changes.
-
----
-
-## 15. Recommendations
-
-1. Refit the model periodically as new data arrives.  
-2. Consider SARIMAX models if external factors (e.g., economic indicators) are relevant.  
-3. For long-term forecasting, evaluate exponential smoothing or structural models.  
-4. Use bootstrap intervals for more robust uncertainty quantification.
-
----
-
-## 16. Conclusion
-
-This report demonstrated a full forecasting workflow, including:
-
-- data transformation  
-- decomposition  
-- stationarity testing  
-- SARIMA identification  
-- parameter estimation  
-- diagnostics  
-- forecasting  
-- evaluation  
-
-The canonical Airline Model provides an excellent fit and strong forecasting accuracy.
-
----
-
-## 17. References
-
-- Box, G.E.P., Jenkins, G.M., Reinsel, G.C., & Ljung, G.M. (2015).  
-  *Time Series Analysis: Forecasting and Control.*
-
-- Hyndman, R.J., & Athanasopoulos, G. (2018).  
-  *Forecasting: Principles and Practice.*
- 
-
----
-
+::: {#refs}
+:::

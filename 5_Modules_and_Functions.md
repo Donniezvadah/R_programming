@@ -1,19 +1,5 @@
 # Modules and Functions
 
-## Table of Contents
-1. [Writing Robust Functions](#writing-robust-functions)
-2. [Function Design Principles](#function-design-principles)
-3. [Error Handling](#error-handling)
-4. [Functional Programming](#functional-programming)
-5. [S3 and S4 Object Systems](#s3-and-s4-object-systems)
-6. [Package Structure](#package-structure)
-7. [Testing with testthat](#testing-with-testthat)
-8. [Debugging Strategies](#debugging-strategies)
-9. [Code Organization](#code-organization)
-10. [Best Practices](#best-practices)
-
----
-
 ## Writing Robust Functions
 
 ### Basic Function Structure
@@ -421,34 +407,35 @@ none(numbers, ~ .x > 10)   # TRUE
 ### S3 Classes (Simple)
 
 ```r
-# Create S3 object
-person <- function(name, age) {
+# Create S3 object. The class is not called "person" because base R already has
+# a class of that name, with its own $ method.
+student <- function(name, age) {
   structure(
     list(name = name, age = age),
-    class = "person"
+    class = "student"
   )
 }
 
 # Create instance
-alice <- person("Alice", 25)
-class(alice)  # "person"
+alice <- student("Alice", 25)
+class(alice)  # "student"
 
 # Generic function
-print.person <- function(x, ...) {
-  cat("Person:", x$name, "(Age:", x$age, ")\n")
+print.student <- function(x, ...) {
+  cat("Student:", x$name, "(Age:", x$age, ")\n")
 }
 
-print(alice)  # Uses print.person method
+print(alice)  # Uses print.student method
 
 # Additional methods
-summary.person <- function(object, ...) {
+summary.student <- function(object, ...) {
   cat("Name:", object$name, "\n")
   cat("Age:", object$age, "\n")
   cat("Adult:", object$age >= 18, "\n")
 }
 
 # Validator
-validate_person <- function(x) {
+validate_student <- function(x) {
   if (!is.character(x$name) || length(x$name) != 1) {
     stop("name must be a single string")
   }
@@ -458,12 +445,12 @@ validate_person <- function(x) {
   x
 }
 
-person <- function(name, age) {
+student <- function(name, age) {
   x <- structure(
     list(name = name, age = age),
-    class = "person"
+    class = "student"
   )
-  validate_person(x)
+  validate_student(x)
 }
 ```
 
@@ -857,6 +844,7 @@ result <- (1:10000)^2
 
 # Use appropriate data structures
 # Slow: repeated subsetting
+df <- data.frame(old_col = 1:10000)
 for (i in 1:nrow(df)) {
   df[i, "new_col"] <- df[i, "old_col"] * 2
 }
@@ -871,20 +859,20 @@ df$new_col <- df$old_col * 2
 
 ### Skills Learned
 
-- ✅ Writing robust, documented functions
-- ✅ Error handling and validation
-- ✅ Functional programming patterns
-- ✅ S3 and S4 object systems
-- ✅ Package structure and development
-- ✅ Comprehensive testing with testthat
-- ✅ Debugging and profiling
-- ✅ Code organization and style
+- Writing robust, documented functions
+- Error handling and validation
+- Functional programming patterns
+- S3 and S4 object systems
+- Package structure and development
+- Comprehensive testing with testthat
+- Debugging and profiling
+- Code organization and style
 
 ### Next Steps
 
 1. **Practice:** Write your own R package
 2. **Test:** Achieve 80%+ code coverage
 3. **Share:** Publish on GitHub or CRAN
-4. **Learn:** Continue with `6_R_Developer_Tools.md`
+4. **Learn:** Continue with [R developer tools](6_R_Developer_Tools.md)
 
-**Continue to Developer Tools! 🚀**
+**Continue to [R developer tools](6_R_Developer_Tools.md).**

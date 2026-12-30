@@ -1,15 +1,5 @@
 # Intermediate Level R
 
-## Table of Contents
-1. [Tidyverse Introduction](#tidyverse)
-2. [dplyr - Data Manipulation](#dplyr)
-3. [ggplot2 - Data Visualization](#ggplot2)
-4. [tidyr - Data Reshaping](#tidyr)
-5. [purrr - Functional Programming](#purrr)
-6. [APIs and File Formats](#apis-and-files)
-
----
-
 ## Tidyverse
 
 ### Installation and Loading
@@ -233,6 +223,10 @@ wide_data <- long_data %>%
 ### Missing Data
 
 ```r
+# A small table with two missing values
+df <- as_tibble(mtcars)
+df$mpg[c(3, 7)] <- NA
+
 # Drop NAs
 df %>% drop_na()
 df %>% drop_na(mpg, cyl)
@@ -534,19 +528,19 @@ p3 <- ggplot(economics, aes(x = pce, y = pop)) +
 
 ### Key Skills Learned
 
-- ✅ Data manipulation with dplyr (filter, select, mutate, summarise, group_by)
-- ✅ Data visualization with ggplot2 (scatter, line, bar, histogram, box plots)
-- ✅ Data reshaping with tidyr (pivot_longer, pivot_wider)
-- ✅ Functional programming with purrr (map functions)
-- ✅ Working with strings (stringr) and dates (lubridate)
-- ✅ API integration and JSON handling
-- ✅ Reading various file formats
+- Data manipulation with dplyr (filter, select, mutate, summarise, group_by)
+- Data visualization with ggplot2 (scatter, line, bar, histogram, box plots)
+- Data reshaping with tidyr (pivot_longer, pivot_wider)
+- Functional programming with purrr (map functions)
+- Working with strings (stringr) and dates (lubridate)
+- API integration and JSON handling
+- Reading various file formats
 
 ### Next Steps
 
 1. **Practice:** Apply these skills to real datasets (Kaggle, TidyTuesday)
-2. **Advance:** Move to `3_Expert_Level_R.md` for statistical modeling and ML
+2. **Advance:** Move to the [Expert level](3_Expert_Level_R.md) for statistical modeling and ML
 3. **Build:** Create data analysis projects and share on GitHub
 4. **Learn:** Explore advanced ggplot2 extensions (plotly, gganimate)
 
-**Continue to Expert Level! 🚀**
+**Continue to the [Expert level](3_Expert_Level_R.md).**

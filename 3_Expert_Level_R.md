@@ -1,17 +1,5 @@
 # Expert Level R
 
-## Table of Contents
-1. [Statistical Modeling](#statistical-modeling)
-2. [Machine Learning with caret](#machine-learning-with-caret)
-3. [Advanced ML Algorithms](#advanced-ml-algorithms)
-4. [Model Evaluation and Tuning](#model-evaluation-and-tuning)
-5. [Time Series Analysis](#time-series-analysis)
-6. [R Markdown and Reproducible Research](#r-markdown)
-7. [Performance Optimization](#performance-optimization)
-8. [Advanced Topics](#advanced-topics)
-
----
-
 ## Statistical Modeling
 
 ### Linear Regression
@@ -138,18 +126,18 @@ Each coefficient $\beta_j$ represents the change in **log-odds** of $Y=1$ for a 
 
 ```r
 # Poisson regression (count data)
-model_poisson <- glm(count ~ factor1 + factor2, 
+model_poisson <- glm(breaks ~ wool + tension,
                      family = poisson(link = "log"),
-                     data = df)
+                     data = warpbreaks)
 
 # Negative binomial (overdispersed count data)
 library(MASS)
-model_nb <- glm.nb(count ~ factor1 + factor2, data = df)
+model_nb <- glm.nb(breaks ~ wool + tension, data = warpbreaks)
 
 # Gamma regression (continuous positive data)
-model_gamma <- glm(response ~ predictor, 
+model_gamma <- glm(Volume ~ Girth + Height,
                    family = Gamma(link = "log"),
-                   data = df)
+                   data = trees)
 ```
 #### Math and Explanation
 
@@ -185,19 +173,19 @@ Diagnostics for GLMs focus on whether the chosen distribution and link adequatel
 library(lme4)
 
 # Linear mixed model
-model <- lmer(reaction ~ days + (1 + days | subject), data = sleepstudy)
+model <- lmer(Reaction ~ Days + (1 + Days | Subject), data = sleepstudy)
 summary(model)
 
-# Random intercept and slope
-model <- lmer(y ~ x + (x | group), data = df)
+# Random intercept and slope, shorter way to write the same model
+model <- lmer(Reaction ~ Days + (Days | Subject), data = sleepstudy)
 
 # Extract random effects
 ranef(model)
 fixef(model)
 
 # Model comparison
-model1 <- lmer(y ~ x + (1 | group), data = df)
-model2 <- lmer(y ~ x + (1 + x | group), data = df)
+model1 <- lmer(Reaction ~ Days + (1 | Subject), data = sleepstudy)
+model2 <- lmer(Reaction ~ Days + (1 + Days | Subject), data = sleepstudy)
 anova(model1, model2)
 ```
 #### Math and Explanation
@@ -233,13 +221,13 @@ $$
 library(survival)
 
 # Kaplan-Meier survival curve
-fit <- survfit(Surv(time, status) ~ group, data = lung)
+fit <- survfit(Surv(time, status) ~ sex, data = lung)  # 1 = male, 2 = female
 plot(fit, col = c("blue", "red"), 
      xlab = "Time", ylab = "Survival Probability")
-legend("topright", legend = c("Group 1", "Group 2"), col = c("blue", "red"), lty = 1)
+legend("topright", legend = c("Male", "Female"), col = c("blue", "red"), lty = 1)
 
 # Log-rank test
-survdiff(Surv(time, status) ~ group, data = lung)
+survdiff(Surv(time, status) ~ sex, data = lung)
 
 # Cox proportional hazards model
 cox_model <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = lung)
@@ -297,13 +285,16 @@ trainIndex <- createDataPartition(iris$Species, p = 0.8, list = FALSE)
 train_data <- iris[trainIndex, ]
 test_data <- iris[-trainIndex, ]
 
-# Cross-validation setup
+# Cross-validation setup. Every model gets the same ten folds, so the models
+# can be compared fold by fold later.
+folds <- createFolds(train_data$Species, k = 10, returnTrain = TRUE)
 train_control <- trainControl(
   method = "cv",
   number = 10,
+  index = folds,
   savePredictions = "final",
   classProbs = TRUE,
-  summaryFunction = multiClassSummary
+  summaryFunction = multiClassSummary  # also needs the MLmetrics package
 )
 ```
 
@@ -461,7 +452,7 @@ xgb_model <- xgb.train(
   params = params,
   data = dtrain,
   nrounds = 100,
-  watchlist = list(train = dtrain),
+  evals = list(train = dtrain),  # called watchlist in older versions of xgboost
   early_stopping_rounds = 10,
   verbose = 0
 )
@@ -487,6 +478,7 @@ For a loss function $l(y_i, \hat y_i)$, it minimizes the **regularized objective
 
 $$
 \mathcal{L} = \sum_{i=1}^n l\big(y_i, \hat y_i\big)
+
             + \sum_{k=1}^K \Omega(f_k),
 $$
 
@@ -555,7 +547,7 @@ model <- keras_model_sequential() %>%
 # Compile
 model %>% compile(
   loss = "categorical_crossentropy",
-  optimizer = optimizer_adam(lr = 0.001),
+  optimizer = optimizer_adam(learning_rate = 0.001),
   metrics = c("accuracy")
 )
 
@@ -620,14 +612,14 @@ model <- train(
   tuneGrid = grid
 )
 
-# Random search
+# Random search (chosen in trainControl, not in train)
+random_control <- trainControl(method = "cv", number = 10, search = "random")
 model <- train(
   Species ~ .,
   data = train_data,
   method = "ranger",
-  trControl = train_control,
-  tuneLength = 20,
-  search = "random"
+  trControl = random_control,
+  tuneLength = 20
 )
 
 # Best parameters
@@ -691,13 +683,14 @@ model_list <- caretList(
   Species ~ .,
   data = train_data,
   trControl = train_control,
-  methodList = c("rf", "glm", "knn")
+  methodList = c("rf", "svmRadial", "knn")
 )
 
-# Stack models
+# Stack models (multinomial regression, because Species has three classes)
 stack_model <- caretStack(
   model_list,
-  method = "glm",
+  method = "multinom",
+  trace = FALSE,
   metric = "Accuracy",
   trControl = trainControl(
     method = "cv",
@@ -856,7 +849,7 @@ Prophet uses a Bayesian/state-space formulation with priors that encourage smoot
 
 ### Basic R Markdown
 
-```markdown
+````markdown
 ---
 title: "My Analysis"
 author: "Your Name"
@@ -868,24 +861,21 @@ output: html_document
 
 This is an R Markdown document.
 
-```r
-# chunk: setup, include=FALSE
+```{{r setup, include=FALSE}}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
 library(tidyverse)
 ```
 
 ## Data Analysis
 
-```r
-# chunk: load-data
+```{{r load-data}}
 data(mtcars)
 summary(mtcars)
 ```
 
 ## Visualization
 
-```r
-# chunk: plot, fig.width=8, fig.height=6
+```{{r plot, fig.width=8, fig.height=6}}
 ggplot(mtcars, aes(x = wt, y = mpg)) +
   geom_point() +
   theme_minimal()
@@ -894,12 +884,13 @@ ggplot(mtcars, aes(x = wt, y = mpg)) +
 ## Conclusion
 
 Results show...
-```
+````
 
 ### Advanced R Markdown Features
 
-```r
-# Parameterized reports
+**Parameterised reports.** Declare parameters in the header, then use them anywhere in the document.
+
+````markdown
 ---
 title: "Parameterized Report"
 output: html_document
@@ -908,65 +899,59 @@ params:
   country: "USA"
 ---
 
-# Inline code
 The analysis covers data from `r params$year` in `r params$country`.
+````
 
-# Caching
+Render the same document for another country from R:
+
 ```r
-# chunk: expensive-computation, cache=TRUE
+rmarkdown::render("report.Rmd", params = list(country = "Zimbabwe"))
+```
+
+**Caching.** Store the result of a slow chunk, and rerun it only when its code changes.
+
+````markdown
+```{{r expensive-computation, cache=TRUE}}
 result <- very_long_computation()
 ```
+````
 
-# Child documents
-```r
-# chunk: child='analysis-section.Rmd'
+**Child documents.** Build a long report from smaller files.
+
+````markdown
+```{{r, child='analysis-section.Rmd'}}
 ```
+````
 
-# Tables with kable
+**Tables.** Use `kable()` for static tables and **DT** for interactive ones.
+
 ```r
-# chunk: r (kable example)
 library(knitr)
 kable(head(mtcars), caption = "Motor Trend Cars")
-```
 
-# Interactive tables
-```r
-# chunk: r (DT example)
 library(DT)
-datatable(mtcars, filter = 'top')
-```
+datatable(mtcars, filter = "top")
 ```
 
 ### Output Formats
 
-```r
-# PDF output
----
-output: pdf_document
----
+The `output` field in the header decides what you get.
 
-# Word document
----
-output: word_document
----
+| Format | Header |
+|---|---|
+| PDF | `output: pdf_document` |
+| Word document | `output: word_document` |
+| HTML slides | `output: ioslides_presentation` |
+| Dashboard | `output: flexdashboard::flex_dashboard` |
+| Book | `output: bookdown::gitbook` |
 
-# Presentation (slides)
----
-output: 
+Options go one level deeper:
+
+```yaml
+output:
   ioslides_presentation:
     widescreen: true
     smaller: true
----
-
-# Dashboard
----
-output: flexdashboard::flex_dashboard
----
-
-# Bookdown (books)
----
-output: bookdown::gitbook
----
 ```
 
 ---
@@ -1047,6 +1032,7 @@ model <- train(
 )
 
 stopCluster(cl)
+registerDoSEQ()  # back to one core, otherwise later code looks for the closed cluster
 ```
 
 ### data.table for Speed
@@ -1106,6 +1092,7 @@ my_function <- function(x) {
 }
 
 # Assertions
+x <- 5
 stopifnot(x > 0)
 assertthat::assert_that(is.numeric(x))
 ```
@@ -1259,19 +1246,19 @@ for (i in seq_along(forecasts)) {
 
 ### Skills Mastered
 
-- ✅ Statistical modeling (linear, logistic, GLM, mixed models)
-- ✅ Machine learning with caret and advanced algorithms
-- ✅ Model evaluation, tuning, and ensemble methods
-- ✅ Time series analysis and forecasting
-- ✅ R Markdown for reproducible research
-- ✅ Performance optimization and parallel processing
-- ✅ Advanced R programming concepts
+- Statistical modeling (linear, logistic, GLM, mixed models)
+- Machine learning with caret and advanced algorithms
+- Model evaluation, tuning, and ensemble methods
+- Time series analysis and forecasting
+- R Markdown for reproducible research
+- Performance optimization and parallel processing
+- Advanced R programming concepts
 
 ### Next Steps
 
 1. **Build:** Create end-to-end ML projects
-2. **Explore:** Shiny apps (`4_Shiny_Apps_in_R.md`)
+2. **Explore:** [Shiny apps](4_Shiny_Apps_in_R.md)
 3. **Develop:** R packages and developer tools
 4. **Publish:** Share analyses on RPubs, GitHub
 
-**Continue to Shiny Apps! 🚀**
+**Continue to [Shiny apps](4_Shiny_Apps_in_R.md).**

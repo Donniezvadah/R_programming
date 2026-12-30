@@ -1,19 +1,5 @@
 # Shiny Apps in R
 
-## Table of Contents
-1. [Introduction to Shiny](#introduction-to-shiny)
-2. [Basic App Structure](#basic-app-structure)
-3. [UI Components](#ui-components)
-4. [Server Logic and Reactivity](#server-logic-and-reactivity)
-5. [Layouts and Themes](#layouts-and-themes)
-6. [Interactive Outputs](#interactive-outputs)
-7. [Advanced Reactivity](#advanced-reactivity)
-8. [Shiny Modules](#shiny-modules)
-9. [Deployment](#deployment)
-10. [Best Practices](#best-practices)
-
----
-
 ## Introduction to Shiny
 
 ### What is Shiny?
@@ -21,11 +7,12 @@
 Shiny is an R package that makes it easy to build interactive web applications directly from R without requiring HTML, CSS, or JavaScript knowledge.
 
 **Key Features:**
-- ✅ Reactive programming model
-- ✅ Rich UI components
-- ✅ Easy deployment
-- ✅ Integration with R packages
-- ✅ Real-time interactivity
+
+- Reactive programming model
+- Rich UI components
+- Easy deployment
+- Integration with R packages
+- Real-time interactivity
 
 ### Installation
 
@@ -848,13 +835,15 @@ server <- function(input, output, session) {
   
   # Scatter plot
   output$scatter_plot <- renderPlotly({
-    req(data(), input$x_var, input$y_var)
+    req(data(), input$x_var, input$y_var, input$color_var)
     
-    p <- ggplot(data(), aes_string(x = input$x_var, y = input$y_var, 
-                                    color = input$color_var)) +
+    p <- ggplot(data(), aes(x = .data[[input$x_var]],
+                            y = .data[[input$y_var]],
+                            color = .data[[input$color_var]])) +
       geom_point(size = 3, alpha = 0.6) +
       theme_minimal() +
-      labs(title = paste(input$y_var, "vs", input$x_var))
+      labs(title = paste(input$y_var, "vs", input$x_var),
+           x = input$x_var, y = input$y_var, color = input$color_var)
     
     ggplotly(p)
   })
@@ -875,21 +864,21 @@ shinyApp(ui, server)
 
 ### Skills Learned
 
-- ✅ Shiny app structure (UI/Server)
-- ✅ Input and output widgets
-- ✅ Reactive programming
-- ✅ Layouts and themes
-- ✅ Interactive visualizations
-- ✅ Shiny modules for reusability
-- ✅ Deployment strategies
-- ✅ Best practices and optimization
+- Shiny app structure (UI/Server)
+- Input and output widgets
+- Reactive programming
+- Layouts and themes
+- Interactive visualizations
+- Shiny modules for reusability
+- Deployment strategies
+- Best practices and optimization
 
 ### Next Steps
 
 1. **Build:** Create your own interactive dashboard
 2. **Explore:** shinydashboard, shinyWidgets, shinyjs packages
 3. **Deploy:** Share your app on shinyapps.io
-4. **Learn:** Move to `5_Modules_and_Functions.md` for software engineering
+4. **Learn:** Move to [Modules and functions](5_Modules_and_Functions.md) for software engineering
 
 ### Resources
 
@@ -897,4 +886,4 @@ shinyApp(ui, server)
 - [Mastering Shiny Book](https://mastering-shiny.org/)
 - [Shiny Cheat Sheet](https://shiny.rstudio.com/articles/cheatsheet.html)
 
-**Continue to Modules & Functions! 🚀**
+**Continue to [Modules and functions](5_Modules_and_Functions.md).**

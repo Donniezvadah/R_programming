@@ -156,13 +156,13 @@ viterbi_path <- function(x, lambda, gamma, delta) {
   val <- log_delta + log_p[1, ]
   psi[1, ] <- 0
   for (t in 2:n) {
-    next_val <- matrix(NA, nrow = m, ncol = m)
+    next_val <- numeric(m)
     for (j in 1:m) {
       candidates <- val + log_gamma[, j]
       psi[t, j] <- which.max(candidates)
       next_val[j] <- max(candidates) + log_p[t, j]
     }
-    val <- as.numeric(next_val)
+    val <- next_val
   }
   path <- integer(n)
   path[n] <- which.max(val)
@@ -218,7 +218,7 @@ est <- pois.HMM.pw2pn(m, opt$par, stationary = stationary)
 est$lambda
 est$gamma
 est$delta
-cat("Log-likelihood:", -opt$value, "\\n")
+cat("Log-likelihood:", -opt$value, "\n")
 ```
 
 # 7. Decode: forward-backward posterior and Viterbi

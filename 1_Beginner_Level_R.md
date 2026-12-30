@@ -1,45 +1,29 @@
 # Beginner Level R
 
-## Table of Contents
-1. [Introduction to R](#introduction-to-r)
-2. [Installing R and RStudio](#installing-r-and-rstudio)
-3. [Basic Syntax and Operations](#basic-syntax-and-operations)
-4. [Variables and Data Types](#variables-and-data-types)
-5. [Vectors](#vectors)
-6. [Matrices and Arrays](#matrices-and-arrays)
-7. [Data Frames](#data-frames)
-8. [Lists](#lists)
-9. [Control Structures](#control-structures)
-10. [Functions](#functions)
-11. [Basic Plotting](#basic-plotting)
-12. [Reading and Writing Data](#reading-and-writing-data)
-13. [Practice Exercises](#practice-exercises)
-
----
-
 ## Introduction to R
-
-## This is a Live session
 
 ### What is R?
 
 R is a powerful programming language specifically designed for:
+
 - Statistical computing and data analysis
 - Data visualization and graphics
 - Machine learning and predictive modeling
 - Reproducible research and reporting
 
 **Key Features:**
-- ✅ Free and open-source
-- ✅ 18,000+ packages on CRAN
-- ✅ Excellent data visualization (ggplot2)
-- ✅ Strong statistical capabilities
-- ✅ Active global community
-- ✅ Industry standard in data science
+
+- Free and open-source
+- 18,000+ packages on CRAN
+- Excellent data visualization (ggplot2)
+- Strong statistical capabilities
+- Active global community
+- Industry standard in data science
 
 ### Why Learn R?
 
 **Career Opportunities:**
+
 - Data Scientist
 - Statistical Analyst
 - Bioinformatician
@@ -47,6 +31,7 @@ R is a powerful programming language specifically designed for:
 - Research Scientist
 
 **Industries Using R:**
+
 - Tech (Google, Facebook, Microsoft)
 - Finance (banks, hedge funds)
 - Healthcare and pharmaceuticals
@@ -390,7 +375,7 @@ is.infinite(w)         # TRUE
 length(NA)             # 1
 length(NULL)           # 0
 NA + 5                 # NA
-NULL + 5               # Error
+NULL + 5               # numeric(0): nothing plus five is still nothing
 ```
 
 ---
@@ -510,8 +495,8 @@ median(x)      # 4
 min(x)         # 1
 max(x)         # 9
 range(x)       # 1 9
-sd(x)          # Standard deviation: 2.88
-var(x)         # Variance: 8.3
+sd(x)          # Standard deviation: 3.08
+var(x)         # Variance: 9.5
 quantile(x)    # Quartiles
 
 # Sorting
@@ -749,7 +734,11 @@ df$age_group <- ifelse(df$age < 30, "Young", "Senior")
 # Modify existing column
 df$age <- df$age + 1
 
-# Add new row
+# Remove column
+df$bonus <- NULL  # By name
+df <- df[, -5]    # By position: age_group is now column 5
+
+# Add new row (it needs the same columns as df)
 new_row <- data.frame(
   name = "Eve",
   age = 32,
@@ -757,10 +746,6 @@ new_row <- data.frame(
   employed = TRUE
 )
 df <- rbind(df, new_row)
-
-# Remove column
-df$bonus <- NULL
-df <- df[, -4]  # Remove 4th column
 
 # Remove row
 df <- df[-5, ]  # Remove 5th row
@@ -1293,19 +1278,19 @@ rownames(mtcars)[which.max(mtcars$mpg)]
 
 ### What You've Learned
 
-- ✅ R installation and RStudio interface
-- ✅ Basic syntax and data types
-- ✅ Vectors, matrices, data frames, and lists
-- ✅ Control structures (if/else, loops)
-- ✅ Writing functions
-- ✅ Basic plotting with base R
-- ✅ Reading and writing data files
+- R installation and RStudio interface
+- Basic syntax and data types
+- Vectors, matrices, data frames, and lists
+- Control structures (if/else, loops)
+- Writing functions
+- Basic plotting with base R
+- Reading and writing data files
 
 ### Next Steps
 
 1. **Practice Daily:** Code for at least 30 minutes every day
 2. **Build Projects:** Apply concepts to real datasets
-3. **Move to Intermediate:** Continue with `2_Intermediate_Level_R.md`
+3. **Move to Intermediate:** Continue with the [Intermediate level](2_Intermediate_Level_R.md)
 4. **Join Communities:** R4DS Slack, Stack Overflow
 5. **Read Documentation:** Use `?function` frequently
 
@@ -1317,6 +1302,6 @@ rownames(mtcars)[which.max(mtcars$mpg)]
 
 ---
 
-**Congratulations!** You've completed the Beginner Level. Move on to [`2_Intermediate_Level_R.md`](2_Intermediate_Level_R.md) to learn data wrangling, visualization, and advanced techniques.
+**Congratulations!** You've completed the Beginner Level. Move on to the [Intermediate level](2_Intermediate_Level_R.md) to learn data wrangling, visualization, and advanced techniques.
 
-**Keep coding! 🚀**
+**Keep coding!**

@@ -1,19 +1,5 @@
 # R Developer Tools
 
-## Table of Contents
-1. [R Package Development](#r-package-development)
-2. [Documentation with roxygen2](#documentation-with-roxygen2)
-3. [Version Control with Git](#version-control-with-git)
-4. [GitHub Workflows](#github-workflows)
-5. [Continuous Integration/Deployment](#continuous-integration-deployment)
-6. [Code Profiling and Optimization](#code-profiling-and-optimization)
-7. [Package Distribution](#package-distribution)
-8. [Development Tools](#development-tools)
-9. [Code Quality](#code-quality)
-10. [Best Practices](#best-practices)
-
----
-
 ## R Package Development
 
 ### Creating a Package
@@ -224,11 +210,15 @@ devtools::check_man()
 
 ### Vignettes
 
-```r
-# Create vignette
-use_vignette("introduction")
+A vignette is a long-form guide that ships with the package. Create one with:
 
-# vignettes/introduction.Rmd
+```r
+use_vignette("introduction")
+```
+
+Then edit `vignettes/introduction.Rmd`:
+
+````markdown
 ---
 title: "Introduction to mypackage"
 author: "Your Name"
@@ -240,8 +230,7 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-```r
-# chunk: setup, include = FALSE
+```{{r setup, include = FALSE}}
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>"
@@ -255,20 +244,21 @@ This package provides tools for...
 
 ## Installation
 
-```r
-# chunk: eval=FALSE (installation)
+```{{r installation, eval = FALSE}}
 devtools::install_github("username/mypackage")
 ```
 
 ## Basic Usage
 
-```r
-# chunk: basic-usage
+```{{r basic-usage}}
 data <- data.frame(x = 1:10, y = rnorm(10))
 result <- clean_data(data)
 ```
+````
 
-# Build vignettes
+Build all vignettes with:
+
+```r
 devtools::build_vignettes()
 ```
 
@@ -383,13 +373,15 @@ data/raw/*
 
 ### Create GitHub Repository
 
-```r
-# Create GitHub repo from R
-use_github()
+The quickest way is from R:
 
-# Or manually:
-# 1. Create repo on GitHub
-# 2. Add remote
+```r
+use_github()
+```
+
+Or create the repository on GitHub first, then connect it from the terminal:
+
+```bash
 git remote add origin https://github.com/username/mypackage.git
 git push -u origin main
 ```
@@ -397,10 +389,12 @@ git push -u origin main
 ### README
 
 ```r
-# Create README
 use_readme_rmd()
+```
 
-# README.Rmd
+This creates `README.Rmd`, which you edit:
+
+````markdown
 ---
 output: github_document
 ---
@@ -408,7 +402,7 @@ output: github_document
 # mypackage
 
 <!-- badges: start -->
-[![R-CMD-check](https://github.com/username/mypackage/workflows/R-CMD-check/badge.svg)](https://github.com/username/mypackage/actions)
+[![R-CMD-check](https://github.com/username/mypackage/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/username/mypackage/actions)
 [![Codecov](https://codecov.io/gh/username/mypackage/branch/main/graph/badge.svg)](https://codecov.io/gh/username/mypackage)
 <!-- badges: end -->
 
@@ -416,22 +410,23 @@ The goal of mypackage is to...
 
 ## Installation
 
-```r
-# chunk: eval=FALSE (development version)
+```{{r, eval = FALSE}}
 # Development version
 devtools::install_github("username/mypackage")
 ```
 
 ## Example
 
-```r
-# chunk: example
+```{{r example}}
 library(mypackage)
 data <- data.frame(x = 1:10, y = rnorm(10))
 result <- clean_data(data)
 ```
+````
 
-# Build README
+Turn it into the `README.md` that GitHub shows:
+
+```r
 devtools::build_readme()
 ```
 
@@ -455,10 +450,12 @@ use_apache_license()
 ### GitHub Actions - R CMD Check
 
 ```r
-# Setup GitHub Actions
-use_github_action_check_standard()
+use_github_action("check-standard")
+```
 
-# .github/workflows/R-CMD-check.yaml
+This writes `.github/workflows/R-CMD-check.yaml`, which checks the package on three operating systems at every push:
+
+```yaml
 name: R-CMD-check
 
 on:
@@ -484,7 +481,7 @@ jobs:
           - {os: ubuntu-latest,   r: 'oldrel-1'}
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - uses: r-lib/actions/setup-r@v2
         with:
@@ -652,9 +649,10 @@ stopCluster(cl)
 devtools::check()
 
 # Check on multiple R versions
-devtools::check_rhub()
 devtools::check_win_devel()
 devtools::check_mac_release()
+rhub::rhub_setup()  # once per package: adds a GitHub Actions workflow
+rhub::rhub_check()  # then choose the platforms to test on
 
 # Build package
 devtools::build()
@@ -674,7 +672,7 @@ use_news_md()
 
 # 3. Run checks
 devtools::check()
-devtools::check_rhub()
+rhub::rhub_check()
 devtools::check_win_devel()
 
 # 4. Update cran-comments.md
@@ -704,16 +702,21 @@ install.packages("mypackage", repos = "https://username.r-universe.dev")
 ### RStudio Addins
 
 ```r
-# Create addin
 use_addin("insert_pipe")
+```
 
-# inst/rstudio/addins.dcf
+Describe the addin in `inst/rstudio/addins.dcf`:
+
+```text
 Name: Insert Pipe
 Description: Inserts %>% at cursor
 Binding: insert_pipe
 Interactive: false
+```
 
-# R/addins.R
+And write the function in `R/addins.R`:
+
+```r
 insert_pipe <- function() {
   rstudioapi::insertText(" %>% ")
 }
@@ -722,10 +725,12 @@ insert_pipe <- function() {
 ### Custom RStudio Snippets
 
 ```r
-# Edit snippets
 usethis::edit_rstudio_snippets()
+```
 
-# Add custom snippets:
+Add your own, indented with tabs:
+
+```text
 snippet fun
 	${1:name} <- function(${2:args}) {
 		${0}
@@ -740,11 +745,13 @@ snippet test
 ### Pre-commit Hooks
 
 ```r
-# Setup pre-commit hooks
 library(precommit)
 use_precommit()
+```
 
-# .pre-commit-config.yaml
+This writes `.pre-commit-config.yaml`:
+
+```yaml
 repos:
 -   repo: https://github.com/lorenzwalthert/precommit
     rev: v0.3.2
@@ -978,6 +985,7 @@ mypackage/
 Congratulations! 
 
 You've completed the entire R Programming course! You now have the skills to:
+
 - Write professional R code
 - Build data science projects
 - Create interactive applications
