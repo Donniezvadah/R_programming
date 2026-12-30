@@ -1,46 +1,94 @@
 ---
 title: "R Programming Course"
-subtitle: "From Beginner to Expert"
-format:
-  html:
-    toc: false
+pagetitle: "R Programming Course: R, hidden Markov models, Rcpp and Bayesian computing"
+page-layout: full
+toc: false
+sidebar: false
+body-classes: home
 ---
 
-Welcome to the **R Programming Course**. This book takes you from first steps in R through data analysis, modeling, and developer tools.
+```{=html}
+<div class="hero">
+<h1>Learn R, then learn to see what is hidden</h1>
+<p>A free course by Donald Zvada and Dr Precious Mdlongwa. It starts with your first line of R and ends with you writing your own C++ samplers for hidden Markov models.</p>
+</div>
+<div data-viz="hmm-live"></div>
+```
 
-## How to use this book
-::: {.module-grid}
+This is a hidden Markov model running in your browser. The path at the top is hidden, the bars are the data, and the colours are the model working out one from the other. Every method on this site is a way to learn the numbers behind a picture like this one.
 
-::: {.module-card}
-### Module 1 – Beginner Level R
-Core R syntax, basic data structures, and getting comfortable with the language.
+## Four tracks
+
+::: {.tracks}
+
+::: {}
+### [R course](1_Beginner_Level_R.md)
+Start here if you are new to R.
+
+- [Beginner level R](1_Beginner_Level_R.md)
+- [Intermediate level R](2_Intermediate_Level_R.md)
+- [Expert level R](3_Expert_Level_R.md)
+- [Shiny apps in R](4_Shiny_Apps_in_R.md)
+- [Modules and functions](5_Modules_and_Functions.md)
+- [R developer tools](6_R_Developer_Tools.md)
+- [Forecasting case study](Forecasting.Rmd)
 :::
 
-::: {.module-card}
-### Module 2 – Intermediate Level R
-Data manipulation, more advanced control structures, and practical workflows.
+::: {}
+### [Hidden Markov models](hmm/index.qmd)
+Every way to estimate one, on one real data set.
+
+- [Likelihood and forward algorithm](hmm/02-likelihood.qmd)
+- [Direct maximisation](hmm/03-direct-ml.qmd)
+- [EM (Baum–Welch)](hmm/04-em.qmd)
+- [Metropolis–Hastings](hmm/06-metropolis.qmd)
+- [Gibbs sampler](hmm/07-gibbs.qmd)
+- [Hamiltonian Monte Carlo](hmm/08-hmc.qmd)
+- [Variational Bayes](hmm/09-variational.qmd)
+- [Particle methods](hmm/10-particle.qmd)
+- [All methods compared](hmm/13-comparison.qmd)
+- [Case study: markets](hmm/14-case-study.qmd)
 :::
 
-::: {.module-card}
-### Module 3 – Expert Level R
-Statistical modeling, machine learning, and the mathematical foundations (with code and LaTeX explanations).
+::: {}
+### [Rcpp and C++](rcpp/index.qmd)
+From `x + y` to a tested package.
+
+- [Your first C++ function](rcpp/01-first-function.qmd)
+- [C++ for R users](rcpp/02-cpp-basics.qmd)
+- [Rcpp data types](rcpp/03-types.qmd)
+- [Sugar and random numbers](rcpp/04-sugar-rng.qmd)
+- [Linear algebra](rcpp/06-armadillo.qmd)
+- [Classes and templates](rcpp/07-classes-templates.qmd)
+- [Performance](rcpp/08-performance.qmd)
+- [Building a package](rcpp/10-packages.qmd)
+- [Under the hood](rcpp/11-internals.qmd)
 :::
 
-::: {.module-card}
-### Module 4 – Shiny Apps in R
-Building interactive web applications with Shiny.
+::: {}
+### [Bayesian statistics](bayes/index.qmd)
+The ideas, then the samplers, in C++.
+
+- [Learning from data](bayes/01-foundations.qmd)
+- [Monte Carlo](bayes/02-monte-carlo.qmd)
+- [Markov chain Monte Carlo](bayes/03-mcmc.qmd)
+- [Bayesian regression](bayes/04-regression.qmd)
+- [Hierarchical models](bayes/05-hierarchical.qmd)
+- [HMC for logistic regression](bayes/06-hmc.qmd)
+- [Diagnostics and workflow](bayes/07-diagnostics.qmd)
+- [Comparing models](bayes/08-comparison.qmd)
+- [Mixture models](bayes/09-mixtures.qmd)
 :::
 
-::: {.module-card}
-### Module 5 – Modules and Functions
-Writing robust functions, organizing code, and building reusable modules.
 :::
 
-::: {.module-card}
-### Module 6 – R Developer Tools
-Packages, testing, debugging, and tooling for professional R development.
-:::
+## Which track should I take?
 
-:::
+| If you | Start with | Then |
+|---|---|---|
+| have never used R | [Beginner level R](1_Beginner_Level_R.md) | the rest of the R course, in order |
+| know R and want faster code | [Your first C++ function](rcpp/01-first-function.qmd) | [Performance](rcpp/08-performance.qmd) |
+| study Bayesian statistics | [Learning from data](bayes/01-foundations.qmd) | [MCMC](bayes/03-mcmc.qmd), then the [Gibbs sampler for HMMs](hmm/07-gibbs.qmd) |
+| need to fit an HMM this week | [What an HMM is](hmm/01-foundations.qmd) | [All methods compared](hmm/13-comparison.qmd) |
 
-Use the sidebar navigation to move between modules and sections. Code cells and math are rendered directly in the browser for easy reading.
+Every plot and number in the last three tracks was computed by the site's own code, and you can [download all of it](appendix_resources.qmd).

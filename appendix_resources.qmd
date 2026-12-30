@@ -1,57 +1,85 @@
 ---
-title: "Code & Data Resources"
+title: "Code and data"
+subtitle: "Everything you can download and run."
 ---
 
-This appendix lists the standalone **R scripts** and **datasets** that accompany the book. You can open these files directly in your IDE, or source/load them from R.
+## Clone the whole course
 
-## R Scripts
-
-The following `.R` files live in the project root:
-
-- `Intros.R`
-- `Statistical_Modeling.R`
-- `data Exploration.R`
-- `data_pipeline.R`
-- `dlyr.R`
-- `ggplot.R`
-- `mixture_normal.R`
-- `some_examples.R`
-
-### Using the scripts
-
-```r
-# From within the project root
-source("Intros.R")
-source("Statistical_Modeling.R")
-# ...and so on for other scripts
+```bash
+git clone https://github.com/Donniezvadah/R_programming.git
 ```
 
-You can copy relevant functions or code chunks from these scripts into your own analysis projects.
+Then open `R_programming.Rproj` in RStudio.
+
+## Hidden Markov model code
+
+| File | Contents |
+|---|---|
+| [hmm_core.R](hmm/code/hmm_core.R) | Simulation, forward–backward, Viterbi, direct ML, EM, variational Bayes, in plain R |
+| [hmm_samplers.cpp](hmm/code/hmm_samplers.cpp) | Metropolis, Gibbs, HMC, particle filter, PMMH and an SMC sampler, in C++ |
+| [hmm_normal.cpp](hmm/code/hmm_normal.cpp) | Gibbs sampler and forecasts for a normal HMM |
+| [hmm.stan](hmm/code/hmm.stan) | The same model in Stan |
+
+```r
+source("hmm/code/hmm_core.R")
+Rcpp::sourceCpp("hmm/code/hmm_samplers.cpp")      # needs RcppArmadillo
+x   <- earthquakes$count
+fit <- fit_direct(x, m = 2)
+g   <- hmm_gibbs(x, fit$lambda, fit$Gamma, n_iter = 10000, warmup = 1000)
+colMeans(g$lambda)
+```
+
+## Example package
+
+[gibbslm](https://github.com/Donniezvadah/R_programming/tree/main/rcpp/gibbslm) is the complete package from [Building a package](rcpp/10-packages.qmd).
+
+```r
+remotes::install_github("Donniezvadah/R_programming", subdir = "rcpp/gibbslm")
+```
+
+## R scripts
+
+These live in the project root.
+
+| Script | Topic |
+|---|---|
+| `Intros.R` | First steps |
+| `data Exploration.R` | Exploring data |
+| `data_pipeline.R` | A small data pipeline |
+| `dlyr.R` | Data manipulation with dplyr |
+| `ggplot.R` | Plotting with ggplot2 |
+| `Statistical_Modeling.R` | Statistical models |
+| `mixture_normal.R` | Simulating a normal mixture; see also [Mixture models](bayes/09-mixtures.qmd) |
+| `some_examples.R` | Assorted examples |
+
+Run one with, for example, `source("Intros.R")`.
 
 ## Datasets
 
-All example datasets are stored in the `datasets/` folder:
-
-- `datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv`
-- `datasets/health_bioinformatics.json`
-- `datasets/system_design.xlsx`
-
-### Loading the datasets in R
+All example data are in the `datasets/` folder.
 
 ```r
-# CSV data (finance/insurance)
+# CSV: finance and insurance
 finance_data <- read.csv(
   "datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv",
   stringsAsFactors = FALSE
 )
 
-# JSON data (health / bioinformatics)
-library(jsonlite)
-health_data <- fromJSON("datasets/health_bioinformatics.json")
+# JSON: health and bioinformatics
+health_data <- jsonlite::fromJSON("datasets/health_bioinformatics.json")
 
-# Excel data (system design)
-library(readxl)
-system_design <- read_excel("datasets/system_design.xlsx")
+# Excel: system design
+system_design <- readxl::read_excel("datasets/system_design.xlsx")
 ```
 
-These data files are used throughout the course for demonstrations and exercises. Feel free to explore them interactively as you read the chapters.
+The earthquake counts used in the HMM section are in [data/earthquakes.csv](data/earthquakes.csv). They are the standard series from @zucchini2016. The stock market data in the [case study](hmm/14-case-study.qmd) come with R as `EuStockMarkets`.
+
+## All references
+
+::: {#refs}
+:::
+
+---
+nocite: |
+  @*
+---

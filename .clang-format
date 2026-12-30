@@ -1,0 +1,22 @@
+BasedOnStyle: Google
+Standard: c++17
+ColumnLimit: 88
+AllowShortFunctionsOnASingleLine: All
+AllowShortLambdasOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: true
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+SpacesBeforeTrailingComments: 2
+DerivePointerAlignment: false
+PointerAlignment: Left
+SortIncludes: Never
+ReflowComments: Never
+MaxEmptyLinesToKeep: 1
+BinPackArguments: true
+BinPackParameters: BinPack
+PenaltyBreakAssignment: 40
+PenaltyReturnTypeOnItsOwnLine: 400

@@ -1,50 +1,62 @@
-# Deploying Your Shiny App to shinyapps.io
+# Publishing the site
 
-## Step 1: Create shinyapps.io Account
-1. Go to [shinyapps.io](https://www.shinyapps.io/)
-2. Sign up for a free account (you get 5 free apps with 25 active hours/month)
-3. Verify your email
+The site is a Quarto website, served by GitHub Pages from the `gh-pages` branch.
 
-## Step 2: Connect RStudio to shinyapps.io
-```r
-# In R console, run:
-library(rsconnect)
+## Publish
 
-# Set up your account (replace with your details)
-rsconnect::setAccountInfo(
-  name = "your_username", 
-  token = "your_token", 
-  secret = "your_secret"
-)
+From the project folder:
+
+```bash
+quarto publish gh-pages
 ```
 
-## Step 3: Deploy Your App
-```r
-# Navigate to your project directory and run:
-rsconnect::deployApp("Forecasting.Rmd")
+This renders the site and pushes it to the `gh-pages` branch. The page updates a minute or two later at
+<https://donniezvadah.github.io/R_programming/>.
+
+Code results are stored in `_freeze/`, so publishing does not re-run any R or C++.
+Commit `_freeze/` along with your changes.
+
+The rendered site is also in the repository, in `_book/`. To publish it exactly as it is, without rendering
+and without any R packages:
+
+```bash
+quarto publish gh-pages --no-render
 ```
 
-## Alternative: Use RStudio IDE
-1. Open `Forecasting.Rmd` in RStudio
-2. Click "Publish" button in the top-right
-3. Select "shinyapps.io"
-4. Follow the authentication steps
-5. Click "Publish"
+## Preview while editing
 
-## What You'll Get
-- **Live code execution** - Users can run R code in real-time
-- **Interactive plots** - Zoom, pan, hover capabilities  
-- **Parameter adjustment** - Modify inputs and see results
-- **Shareable link** - Anyone can access your interactive app
+```bash
+quarto preview
+```
 
-## Free Plan Limitations
-- 5 applications
-- 25 active hours per month
-- Apps sleep after 15 minutes of inactivity
-- Some limitations on resources
+A page's code runs again only when you change that page. To re-run code you need the packages in
+`tools/install_packages.R` and a C++ compiler (Rtools on Windows, Xcode command line tools on macOS).
 
-## Next Steps
-After deployment, you'll get a URL like:
-`https://your_username.shinyapps.io/forecasting/`
+If you change `hmm/code/*`, re-render the chapters that use it:
 
-You can then add this link to your Quarto book for users to access the live version.
+```bash
+quarto render hmm
+```
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `_quarto.yml` | Navigation, sidebars, theme |
+| `index.qmd` | Home page |
+| `[1-6]_*.md`, `Forecasting.Rmd` | R course |
+| `hmm/`, `rcpp/`, `bayes/` | The other three tracks |
+| `references.bib` | Bibliography |
+| `assets/theme.scss` | Look of the site |
+| `assets/theme.R` | Look of the plots |
+| `assets/viz.js` | Interactive figures |
+| `tools/make_diagrams.py` | Draws the static diagrams |
+
+To place an interactive figure in a page:
+
+```html
+<div data-viz="sampler" data-mode="hmc"></div>
+```
+
+Available: `hmm-live`, `trellis` (`forward`, `viterbi`, `ffbs`), `em`, `sampler` (`mh`, `gibbs`, `hmc`, `all`),
+`leapfrog`, `particles`, `beta`, `pi`, `shrink`, `proxy`, `cache`.

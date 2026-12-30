@@ -1,0 +1,8 @@
+{"text-color":"#16243b","background-color":"#f4f7fa","line-number-color":"#8796a8","line-number-background-color":null,
+"text-styles":{
+"Normal":{"text-color":"#16243b"},"Keyword":{"text-color":"#a02646","bold":true},"ControlFlow":{"text-color":"#a02646","bold":true},
+"DataType":{"text-color":"#a02646"},"Function":{"text-color":"#1f4b93"},"BuiltIn":{"text-color":"#1f4b93"},"Variable":{"text-color":"#16243b"},
+"Attribute":{"text-color":"#6a4a00"},"DecVal":{"text-color":"#8a5a00"},"BaseN":{"text-color":"#8a5a00"},"Float":{"text-color":"#8a5a00"},"Constant":{"text-color":"#8a5a00"},
+"String":{"text-color":"#1b6e4f"},"Char":{"text-color":"#1b6e4f"},"SpecialChar":{"text-color":"#1b6e4f"},"VerbatimString":{"text-color":"#1b6e4f"},"SpecialString":{"text-color":"#1b6e4f"},
+"Comment":{"text-color":"#5a6b80","italic":true},"Documentation":{"text-color":"#5a6b80","italic":true},"Annotation":{"text-color":"#5a6b80"},
+"Preprocessor":{"text-color":"#6b3fa0"},"Import":{"text-color":"#6b3fa0"},"Operator":{"text-color":"#4a5a70"},"Other":{"text-color":"#1f4b93"},"Error":{"text-color":"#b3123a"}}}

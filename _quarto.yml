@@ -1,41 +1,173 @@
 project:
-  type: book
-
-book:
-  title: "R Programming Course"
-  description: "From beginner to expert: R fundamentals, data analysis, modeling, and development tools."
-  chapters:
+  type: website
+  output-dir: _book
+  render:
     - index.qmd
     - authors.qmd
-    - 1_Beginner_Level_R.md
-    - 2_Intermediate_Level_R.md
-    - 3_Expert_Level_R.md
-    - 4_Shiny_Apps_in_R.md
-    - 5_Modules_and_Functions.md
-    - 6_R_Developer_Tools.md
+    - "1_Beginner_Level_R.md"
+    - "2_Intermediate_Level_R.md"
+    - "3_Expert_Level_R.md"
+    - "4_Shiny_Apps_in_R.md"
+    - "5_Modules_and_Functions.md"
+    - "6_R_Developer_Tools.md"
     - Forecasting.Rmd
-  appendices:
+    - "hmm/*.qmd"
+    - "rcpp/*.qmd"
+    - "bayes/*.qmd"
     - appendix_resources.qmd
+  resources:
+    - "hmm/code/*"
+    - "data/*"
+    - "assets/fonts/*.woff2"
+    - "assets/viz.js"
+
+execute:
+  freeze: auto
+
+website:
+  title: "R Programming Course"
+  description: "R, hidden Markov models, Rcpp and Bayesian computing, from first steps to developer level."
+  favicon: assets/favicon.svg
+  image: logo.webp
+  site-url: https://donniezvadah.github.io/R_programming/
+  repo-url: https://github.com/Donniezvadah/R_programming
+  open-graph: true
+  page-navigation: true
+  back-to-top-navigation: true
+  bread-crumbs: true
+  search:
+    location: navbar
+    type: overlay
   navbar:
+    title: "R Programming Course"
     logo: logo.webp
+    logo-alt: "Course logo"
+    collapse-below: lg
+    left:
+      - { text: "R course", href: 1_Beginner_Level_R.md }
+      - { text: "Hidden Markov models", href: hmm/index.qmd }
+      - { text: "Rcpp and C++", href: rcpp/index.qmd }
+      - { text: "Bayesian statistics", href: bayes/index.qmd }
+      - text: "More"
+        menu:
+          - { text: "Code and data", href: appendix_resources.qmd }
+          - { text: "Authors", href: authors.qmd }
+          - { text: "Source on GitHub", href: "https://github.com/Donniezvadah/R_programming" }
+  sidebar:
+    - id: rcourse
+      title: "R course"
+      style: docked
+      contents:
+        - { text: "Beginner level R", href: 1_Beginner_Level_R.md }
+        - { text: "Intermediate level R", href: 2_Intermediate_Level_R.md }
+        - { text: "Expert level R", href: 3_Expert_Level_R.md }
+        - { text: "Shiny apps in R", href: 4_Shiny_Apps_in_R.md }
+        - { text: "Modules and functions", href: 5_Modules_and_Functions.md }
+        - { text: "R developer tools", href: 6_R_Developer_Tools.md }
+        - { text: "Case study: forecasting", href: Forecasting.Rmd }
+    - id: hmm
+      title: "Hidden Markov models"
+      style: docked
+      contents:
+        - { text: "Overview and notation", href: hmm/index.qmd }
+        - section: "The model"
+          contents:
+            - { text: "1. What an HMM is", href: hmm/01-foundations.qmd }
+            - { text: "2. The likelihood", href: hmm/02-likelihood.qmd }
+        - section: "Maximum likelihood"
+          contents:
+            - { text: "3. Direct maximisation", href: hmm/03-direct-ml.qmd }
+            - { text: "4. EM (Baum–Welch)", href: hmm/04-em.qmd }
+        - section: "Bayesian estimation"
+          contents:
+            - { text: "5. The Bayesian HMM", href: hmm/05-bayesian.qmd }
+            - { text: "6. Metropolis–Hastings", href: hmm/06-metropolis.qmd }
+            - { text: "7. The Gibbs sampler", href: hmm/07-gibbs.qmd }
+            - { text: "8. Hamiltonian Monte Carlo", href: hmm/08-hmc.qmd }
+            - { text: "9. Variational Bayes", href: hmm/09-variational.qmd }
+            - { text: "10. Particle methods", href: hmm/10-particle.qmd }
+            - { text: "11. More methods", href: hmm/11-other-methods.qmd }
+        - section: "Using the model"
+          contents:
+            - { text: "12. Decoding and checking", href: hmm/12-decoding-checking.qmd }
+            - { text: "13. All methods compared", href: hmm/13-comparison.qmd }
+            - { text: "14. Case study: markets", href: hmm/14-case-study.qmd }
+    - id: rcpp
+      title: "Rcpp and C++"
+      style: docked
+      contents:
+        - { text: "Overview and roadmap", href: rcpp/index.qmd }
+        - section: "Beginner"
+          contents:
+            - { text: "1. Your first C++ function", href: rcpp/01-first-function.qmd }
+            - { text: "2. C++ for R users", href: rcpp/02-cpp-basics.qmd }
+            - { text: "3. Rcpp data types", href: rcpp/03-types.qmd }
+        - section: "Intermediate"
+          contents:
+            - { text: "4. Sugar and random numbers", href: rcpp/04-sugar-rng.qmd }
+            - { text: "5. The standard library", href: rcpp/05-stl.qmd }
+            - { text: "6. Linear algebra", href: rcpp/06-armadillo.qmd }
+        - section: "Expert"
+          contents:
+            - { text: "7. Classes and templates", href: rcpp/07-classes-templates.qmd }
+            - { text: "8. Performance", href: rcpp/08-performance.qmd }
+            - { text: "9. Debugging and testing", href: rcpp/09-debug-test.qmd }
+        - section: "Developer"
+          contents:
+            - { text: "10. Building a package", href: rcpp/10-packages.qmd }
+            - { text: "11. Under the hood", href: rcpp/11-internals.qmd }
+            - { text: "12. Exercises and cheat sheet", href: rcpp/12-exercises.qmd }
+    - id: bayes
+      title: "Bayesian statistics"
+      style: docked
+      contents:
+        - { text: "Overview", href: bayes/index.qmd }
+        - { text: "1. Learning from data", href: bayes/01-foundations.qmd }
+        - { text: "2. Monte Carlo", href: bayes/02-monte-carlo.qmd }
+        - { text: "3. Markov chain Monte Carlo", href: bayes/03-mcmc.qmd }
+        - { text: "4. Bayesian regression", href: bayes/04-regression.qmd }
+        - { text: "5. Hierarchical models", href: bayes/05-hierarchical.qmd }
+        - { text: "6. HMC for logistic regression", href: bayes/06-hmc.qmd }
+        - { text: "7. Diagnostics and workflow", href: bayes/07-diagnostics.qmd }
+        - { text: "8. Comparing models", href: bayes/08-comparison.qmd }
+        - { text: "9. Mixture models", href: bayes/09-mixtures.qmd }
+    - id: more
+      title: "More"
+      style: docked
+      contents:
+        - appendix_resources.qmd
+        - authors.qmd
+  page-footer:
+    left: "© 2025–2026 Donald Zvada and Dr Precious Mdlongwa"
+    right: "Built with Quarto, R and Rcpp"
+
+bibliography: references.bib
+link-citations: true
+filters:
+  - assets/meta.lua
 
 format:
   html:
-    theme: flatly
+    theme: [cosmo, assets/theme.scss]
     toc: true
-    number-sections: true
+    toc-depth: 3
+    toc-title: "On this page"
+    number-sections: false
     code-copy: true
+    code-overflow: scroll
+    css: assets/fonts.css
+    highlight-style: assets/course.theme
     smooth-scroll: true
     link-external-newwindow: true
-    css: styles.css
-    footer: |
-      <div class="site-footer">© 2025 Donnie</div>
-    code-tools: true
-    code-fold: false
-    execute:
-      echo: true
-      warning: false
-      message: false
-      cache: false
+    fig-responsive: true
+    lightbox: false
+    reference-location: margin
+    grid:
+      sidebar-width: 260px
+      body-width: 900px
+      margin-width: 215px
+      gutter-width: 1.5rem
+    include-in-header: assets/head.html
+    include-after-body: assets/scripts.html
 
-editor: visual
+editor: source

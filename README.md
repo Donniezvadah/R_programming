@@ -1,8 +1,21 @@
 # R Programming: From Beginner to Developer
 
-## 📘 Course Overview
+**Read it online: <https://donniezvadah.github.io/R_programming/>**
 
-## Course by Donald Zvada && Dr Precious Mdlongwa
+By Donald Zvada and Dr Precious Mdlongwa.
+
+| Track | What it covers | Where |
+|---|---|---|
+| R course | First steps to package development | `1_`…`6_*.md`, `Forecasting.Rmd` |
+| Hidden Markov models | Likelihood, direct ML, EM, Metropolis–Hastings, Gibbs, HMC, variational Bayes, particle MCMC and more, on one data set | `hmm/` |
+| Rcpp and C++ | Beginner, intermediate, expert and developer level | `rcpp/` |
+| Bayesian statistics | Foundations, MCMC, regression, hierarchical models, diagnostics, model comparison, mixtures | `bayes/` |
+
+To publish changes, see [deploy_instructions.md](deploy_instructions.md).
+
+---
+
+## 📘 Course Overview
 
 Welcome to the most comprehensive R programming course designed to take you from absolute beginner to professional R developer. This course covers everything you need to master R for data science, statistical analysis, machine learning, web applications, and package development.
 
@@ -302,4 +315,3 @@ This course material is provided for educational purposes. Feel free to use, sha
 **Ready to begin?** Start with [`1_Beginner_Level_R.md`](1_Beginner_Level_R.md)
 
 **Happy Coding! 🚀**
-# R_programming
