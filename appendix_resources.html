@@ -2,18 +2,24 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.8.26">
+<meta name="generator" content="quarto-1.11.10">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
-<meta name="description" content="From beginner to expert: R fundamentals, data analysis, modeling, and development tools.">
+<meta name="description" content="Everything you can download and run.">
 
-<title>Appendix A — Code &amp; Data Resources – R Programming Course</title>
+<title>Code and data – R Programming Course</title>
 <style>
-code{white-space: pre-wrap;}
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
 span.smallcaps{font-variant: small-caps;}
-div.columns{display: flex; gap: min(4vw, 1.5em);}
-div.column{flex: auto; overflow-x: auto;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
 div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
 ul.task-list{list-style: none;}
 ul.task-list li input[type="checkbox"] {
@@ -56,7 +62,26 @@ div.sourceCode
 @media screen {
 pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
 }
-</style>
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
 
 
 <script src="site_libs/quarto-nav/quarto-nav.js"></script>
@@ -66,18 +91,19 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-search/fuse.min.js"></script>
 <script src="site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="./">
-<link href="./Forecasting.html" rel="prev">
+<link href="./authors.html" rel="next">
+<link href="./assets/favicon.svg" rel="icon" type="image/svg+xml">
 <script src="site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
-<script src="site_libs/quarto-html/axe/axe-check.js" type="module"></script>
+<script src="site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
 <script src="site_libs/quarto-html/popper.min.js"></script>
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-587c61ba64f3a5504c4d52d930310e48.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-0745ed4d78e6c90a5e1d8dfd3b0a5473.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-d4ddd70199c5344cde2833b50fd7d7ac.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-9946e4e54e5c989eb6c413859b38e6ed.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -90,7 +116,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "/",
     "s"
   ],
-  "show-item-context": false,
   "language": {
     "search-no-results-text": "No results",
     "search-matching-documents-text": "matching documents",
@@ -106,38 +131,122 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   }
 }</script>
 <style>html{ scroll-behavior: smooth; }</style>
+<script>
+window.MathJax = { tex: { tags: "none", macros: {
+  Gam: "\\boldsymbol{\\Gamma}", lam: "\\boldsymbol{\\lambda}", del: "\\boldsymbol{\\delta}",
+  bx: "\\mathbf{x}", bz: "\\mathbf{z}", bth: "\\boldsymbol{\\theta}", bbeta: "\\boldsymbol{\\beta}",
+  E: "\\operatorname{E}", Var: "\\operatorname{Var}", Prob: "\\operatorname{Pr}", ind: ["\\mathbf{1}\\{#1\\}", 1],
+  Pois: "\\operatorname{Poisson}", Ga: "\\operatorname{Gamma}", Dir: "\\operatorname{Dirichlet}",
+  N: "\\operatorname{N}", KL: "\\operatorname{KL}"
+} }, options: { enableMenu: true } };
+</script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
 
-<link rel="stylesheet" href="styles.css">
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="assets/fonts.css">
+<meta property="og:title" content="Code and data – R Programming Course">
+<meta property="og:description" content="Everything you can download and run.">
+<meta property="og:image" content="https://donniezvadah.github.io/R_programming/logo.webp">
+<meta property="og:site_name" content="R Programming Course">
 </head>
 
-<body class="nav-sidebar floating nav-fixed quarto-light">
+<body class="nav-sidebar docked nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
 
 <div id="quarto-search-results"></div>
   <header id="quarto-header" class="headroom fixed-top">
-    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
     <a href="./index.html" class="navbar-brand navbar-brand-logo">
-    <img src="./logo.webp" alt="" class="navbar-logo light-content">
-    <img src="./logo.webp" alt="" class="navbar-logo dark-content">
+    <img src="./logo.webp" alt="Course logo" class="navbar-logo light-content">
+    <img src="./logo.webp" alt="Course logo" class="navbar-logo dark-content">
     </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">R Programming Course</span>
     </a>
   </div>
-        <div class="quarto-navbar-tools tools-end">
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="./1_Beginner_Level_R.html"> 
+<span class="menu-text">R course</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./hmm/index.html"> 
+<span class="menu-text">Hidden Markov models</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./rcpp/index.html"> 
+<span class="menu-text">Rcpp and C++</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./bayes/index.html"> 
+<span class="menu-text">Bayesian statistics</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-more" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">More</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-more">    
+        <li>
+    <a class="dropdown-item" href="./appendix_resources.html">
+ <span class="dropdown-text">Code and data</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="./authors.html">
+ <span class="dropdown-text">Authors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="https://github.com/Donniezvadah/R_programming">
+ <span class="dropdown-text">Source on GitHub</span></a>
+  </li>  
+    </ul>
+  </li>
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
 </div>
-          <div id="quarto-search" class="" title="Search"></div>
+            <div id="quarto-search" class="" title="Search"></div>
       </div> <!-- /container-fluid -->
     </nav>
-  <nav class="quarto-secondary-nav">
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
     <div class="container-fluid d-flex">
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./appendix_resources.html">Appendices</a></li><li class="breadcrumb-item"><a href="./appendix_resources.html"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Code &amp; Data Resources</span></a></li></ol></nav>
-        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./appendix_resources.html">Code and data</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
     </div>
   </nav>
@@ -145,107 +254,47 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
-  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./index.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">R Programming Course</span></span></a>
+  <a href="./appendix_resources.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Code and data</span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./authors.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Authors</span></span></a>
+ <span class="menu-text">Authors</span></a>
   </div>
 </li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./1_Beginner_Level_R.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Beginner Level R</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./2_Intermediate_Level_R.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Intermediate Level R</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./3_Expert_Level_R.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Expert Level R</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./4_Shiny_Apps_in_R.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Shiny Apps in R</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./5_Modules_and_Functions.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Modules and Functions</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./6_R_Developer_Tools.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">R Developer Tools</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./Forecasting.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Time Series Analysis and Forecasting of Air Passengers</span></span></a>
-  </div>
-</li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
- <span class="menu-text">Appendices</span></a>
-          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
-            <i class="bi bi-chevron-right ms-2"></i>
-          </a> 
-      </div>
-      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./appendix_resources.html" class="sidebar-item-text sidebar-link active">
- <span class="menu-text"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Code &amp; Data Resources</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
     </ul>
     </div>
 </nav>
 <div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
-        <nav id="TOC" role="doc-toc" class="toc-active">
-    <h2 id="toc-title">Table of contents</h2>
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#r-scripts" id="toc-r-scripts" class="nav-link active" data-scroll-target="#r-scripts"><span class="header-section-number">A.1</span> R Scripts</a>
-  <ul class="collapse">
-  <li><a href="#using-the-scripts" id="toc-using-the-scripts" class="nav-link" data-scroll-target="#using-the-scripts"><span class="header-section-number">A.1.1</span> Using the scripts</a></li>
-  </ul></li>
-  <li><a href="#datasets" id="toc-datasets" class="nav-link" data-scroll-target="#datasets"><span class="header-section-number">A.2</span> Datasets</a>
-  <ul class="collapse">
-  <li><a href="#loading-the-datasets-in-r" id="toc-loading-the-datasets-in-r" class="nav-link" data-scroll-target="#loading-the-datasets-in-r"><span class="header-section-number">A.2.1</span> Loading the datasets in R</a></li>
-  </ul></li>
+  <li><a href="#clone-the-whole-course" id="toc-clone-the-whole-course" class="nav-link active" data-scroll-target="#clone-the-whole-course">Clone the whole course</a></li>
+  <li><a href="#hidden-markov-model-code" id="toc-hidden-markov-model-code" class="nav-link" data-scroll-target="#hidden-markov-model-code">Hidden Markov model code</a></li>
+  <li><a href="#example-package" id="toc-example-package" class="nav-link" data-scroll-target="#example-package">Example package</a></li>
+  <li><a href="#r-scripts" id="toc-r-scripts" class="nav-link" data-scroll-target="#r-scripts">R scripts</a></li>
+  <li><a href="#datasets" id="toc-datasets" class="nav-link" data-scroll-target="#datasets">Datasets</a></li>
+  <li><a href="#all-references" id="toc-all-references" class="nav-link" data-scroll-target="#all-references">All references</a></li>
   </ul>
 </nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content">
+<main class="content" id="quarto-document-content" tabindex="-1">
 
-<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./appendix_resources.html">Appendices</a></li><li class="breadcrumb-item"><a href="./appendix_resources.html"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Code &amp; Data Resources</span></a></li></ol></nav>
+<header id="title-block-header" class="quarto-title-block default">
 <div class="quarto-title">
-<div class="quarto-title-block"><div><h1 class="title">Appendix A — Code &amp; Data Resources</h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+<h1 class="title">Code and data</h1>
+<p class="subtitle lead">Everything you can download and run.</p>
 </div>
 
 
@@ -262,61 +311,349 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p>This appendix lists the standalone <strong>R scripts</strong> and <strong>datasets</strong> that accompany the book. You can open these files directly in your IDE, or source/load them from R.</p>
-<section id="r-scripts" class="level2" data-number="A.1">
-<h2 data-number="A.1" class="anchored" data-anchor-id="r-scripts"><span class="header-section-number">A.1</span> R Scripts</h2>
-<p>The following <code>.R</code> files live in the project root:</p>
-<ul>
-<li><code>Intros.R</code></li>
-<li><code>Statistical_Modeling.R</code></li>
-<li><code>data Exploration.R</code></li>
-<li><code>data_pipeline.R</code></li>
-<li><code>dlyr.R</code></li>
-<li><code>ggplot.R</code></li>
-<li><code>mixture_normal.R</code></li>
-<li><code>some_examples.R</code></li>
-</ul>
-<section id="using-the-scripts" class="level3" data-number="A.1.1">
-<h3 data-number="A.1.1" class="anchored" data-anchor-id="using-the-scripts"><span class="header-section-number">A.1.1</span> Using the scripts</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># From within the project root</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">source</span>(<span class="st">"Intros.R"</span>)</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">source</span>(<span class="st">"Statistical_Modeling.R"</span>)</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co"># ...and so on for other scripts</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>You can copy relevant functions or code chunks from these scripts into your own analysis projects.</p>
+<section id="clone-the-whole-course" class="level2">
+<h2 class="anchored" data-anchor-id="clone-the-whole-course">Clone the whole course</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone https://github.com/Donniezvadah/R_programming.git</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Then open <code>R_programming.Rproj</code> in RStudio.</p>
 </section>
+<section id="hidden-markov-model-code" class="level2">
+<h2 class="anchored" data-anchor-id="hidden-markov-model-code">Hidden Markov model code</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>File</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="hmm/code/hmm_core.R">hmm_core.R</a></td>
+<td>Simulation, forward–backward, Viterbi, direct ML, EM, variational Bayes, in plain R</td>
+</tr>
+<tr class="even">
+<td><a href="hmm/code/hmm_samplers.cpp">hmm_samplers.cpp</a></td>
+<td>Metropolis, Gibbs, HMC, particle filter, PMMH and an SMC sampler, in C++</td>
+</tr>
+<tr class="odd">
+<td><a href="hmm/code/hmm_normal.cpp">hmm_normal.cpp</a></td>
+<td>Gibbs sampler and forecasts for a normal HMM</td>
+</tr>
+<tr class="even">
+<td><a href="hmm/code/hmm.stan">hmm.stan</a></td>
+<td>The same model in Stan</td>
+</tr>
+</tbody>
+</table>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">source</span>(<span class="st">"hmm/code/hmm_core.R"</span>)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>Rcpp<span class="sc">::</span><span class="fu">sourceCpp</span>(<span class="st">"hmm/code/hmm_samplers.cpp"</span>)      <span class="co"># needs RcppArmadillo</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>x   <span class="ot">&lt;-</span> earthquakes<span class="sc">$</span>count</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">fit_direct</span>(x, <span class="at">m =</span> <span class="dv">2</span>)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>g   <span class="ot">&lt;-</span> <span class="fu">hmm_gibbs</span>(x, fit<span class="sc">$</span>lambda, fit<span class="sc">$</span>Gamma, <span class="at">n_iter =</span> <span class="dv">10000</span>, <span class="at">warmup =</span> <span class="dv">1000</span>)</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="fu">colMeans</span>(g<span class="sc">$</span>lambda)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
-<section id="datasets" class="level2" data-number="A.2">
-<h2 data-number="A.2" class="anchored" data-anchor-id="datasets"><span class="header-section-number">A.2</span> Datasets</h2>
-<p>All example datasets are stored in the <code>datasets/</code> folder:</p>
-<ul>
-<li><code>datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv</code></li>
-<li><code>datasets/health_bioinformatics.json</code></li>
-<li><code>datasets/system_design.xlsx</code></li>
-</ul>
-<section id="loading-the-datasets-in-r" class="level3" data-number="A.2.1">
-<h3 data-number="A.2.1" class="anchored" data-anchor-id="loading-the-datasets-in-r"><span class="header-section-number">A.2.1</span> Loading the datasets in R</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># CSV data (finance/insurance)</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>finance_data <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="st">"datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv"</span>,</span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">stringsAsFactors =</span> <span class="cn">FALSE</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># JSON data (health / bioinformatics)</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(jsonlite)</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>health_data <span class="ot">&lt;-</span> <span class="fu">fromJSON</span>(<span class="st">"datasets/health_bioinformatics.json"</span>)</span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Excel data (system design)</span></span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(readxl)</span>
-<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>system_design <span class="ot">&lt;-</span> <span class="fu">read_excel</span>(<span class="st">"datasets/system_design.xlsx"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>These data files are used throughout the course for demonstrations and exercises. Feel free to explore them interactively as you read the chapters.</p>
+<section id="example-package" class="level2">
+<h2 class="anchored" data-anchor-id="example-package">Example package</h2>
+<p><a href="https://github.com/Donniezvadah/R_programming/tree/main/rcpp/gibbslm">gibbslm</a> is the complete package from <a href="./rcpp/10-packages.html">Building a package</a>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>remotes<span class="sc">::</span><span class="fu">install_github</span>(<span class="st">"Donniezvadah/R_programming"</span>, <span class="at">subdir =</span> <span class="st">"rcpp/gibbslm"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="r-scripts" class="level2">
+<h2 class="anchored" data-anchor-id="r-scripts">R scripts</h2>
+<p>These live in the project root.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>Topic</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Intros.R</code></td>
+<td>First steps</td>
+</tr>
+<tr class="even">
+<td><code>data Exploration.R</code></td>
+<td>Exploring data</td>
+</tr>
+<tr class="odd">
+<td><code>data_pipeline.R</code></td>
+<td>A small data pipeline</td>
+</tr>
+<tr class="even">
+<td><code>dlyr.R</code></td>
+<td>Data manipulation with dplyr</td>
+</tr>
+<tr class="odd">
+<td><code>ggplot.R</code></td>
+<td>Plotting with ggplot2</td>
+</tr>
+<tr class="even">
+<td><code>Statistical_Modeling.R</code></td>
+<td>Statistical models</td>
+</tr>
+<tr class="odd">
+<td><code>mixture_normal.R</code></td>
+<td>Simulating a normal mixture; see also <a href="./bayes/09-mixtures.html">Mixture models</a></td>
+</tr>
+<tr class="even">
+<td><code>some_examples.R</code></td>
+<td>Assorted examples</td>
+</tr>
+</tbody>
+</table>
+<p>Run one with, for example, <code>source("Intros.R")</code>.</p>
+</section>
+<section id="datasets" class="level2">
+<h2 class="anchored" data-anchor-id="datasets">Datasets</h2>
+<p>All example data are in the <code>datasets/</code> folder.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># CSV: finance and insurance</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>finance_data <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="st">"datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv"</span>,</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">stringsAsFactors =</span> <span class="cn">FALSE</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="co"># JSON: health and bioinformatics</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>health_data <span class="ot">&lt;-</span> jsonlite<span class="sc">::</span><span class="fu">fromJSON</span>(<span class="st">"datasets/health_bioinformatics.json"</span>)</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Excel: system design</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>system_design <span class="ot">&lt;-</span> readxl<span class="sc">::</span><span class="fu">read_excel</span>(<span class="st">"datasets/system_design.xlsx"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The earthquake counts used in the HMM section are in <a href="data/earthquakes.csv">data/earthquakes.csv</a>. They are the standard series from <span class="citation" data-cites="zucchini2016">Zucchini et al. (<a href="#ref-zucchini2016" role="doc-biblioref">2016</a>)</span>. The stock market data in the <a href="./hmm/14-case-study.html">case study</a> come with R as <code>EuStockMarkets</code>.</p>
+</section>
+<section id="all-references" class="level2">
+<h2 class="anchored" data-anchor-id="all-references">All references</h2>
+<div id="refs" class="references csl-bib-body hanging-indent" role="list">
+<div id="ref-albertchib1993" class="csl-entry" role="listitem">
+Albert, James H., and Siddhartha Chib. 1993. <span>“<span>Bayesian</span> Analysis of Binary and Polychotomous Response Data.”</span> <em>Journal of the American Statistical Association</em> 88 (422): 669–79. <a href="https://doi.org/10.1080/01621459.1993.10476321">https://doi.org/10.1080/01621459.1993.10476321</a>.
+</div>
+<div id="ref-andrieu2010" class="csl-entry" role="listitem">
+Andrieu, Christophe, Arnaud Doucet, and Roman Holenstein. 2010. <span>“Particle <span>Markov</span> Chain <span>Monte Carlo</span> Methods.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 72 (3): 269–342. <a href="https://doi.org/10.1111/j.1467-9868.2009.00736.x">https://doi.org/10.1111/j.1467-9868.2009.00736.x</a>.
+</div>
+<div id="ref-baumpetrie1966" class="csl-entry" role="listitem">
+Baum, Leonard E., and Ted Petrie. 1966. <span>“Statistical Inference for Probabilistic Functions of Finite State <span>Markov</span> Chains.”</span> <em>The Annals of Mathematical Statistics</em> 37 (6): 1554–63. <a href="https://doi.org/10.1214/aoms/1177699147">https://doi.org/10.1214/aoms/1177699147</a>.
+</div>
+<div id="ref-baum1970" class="csl-entry" role="listitem">
+Baum, Leonard E., Ted Petrie, George Soules, and Norman Weiss. 1970. <span>“A Maximization Technique Occurring in the Statistical Analysis of Probabilistic Functions of <span>Markov</span> Chains.”</span> <em>The Annals of Mathematical Statistics</em> 41 (1): 164–71. <a href="https://doi.org/10.1214/aoms/1177697196">https://doi.org/10.1214/aoms/1177697196</a>.
+</div>
+<div id="ref-beal2003" class="csl-entry" role="listitem">
+Beal, Matthew J. 2003. <span>“Variational Algorithms for Approximate <span>Bayesian</span> Inference.”</span> PhD thesis, Gatsby Computational Neuroscience Unit, University College London. <a href="https://cse.buffalo.edu/faculty/mbeal/thesis">https://cse.buffalo.edu/faculty/mbeal/thesis</a>.
+</div>
+<div id="ref-betancourt2017" class="csl-entry" role="listitem">
+Betancourt, Michael. 2017. <span>“A Conceptual Introduction to <span>Hamiltonian</span> <span>Monte Carlo</span>.”</span> <em>arXiv Preprint</em>, ahead of print. <a href="https://doi.org/10.48550/arXiv.1701.02434">https://doi.org/10.48550/arXiv.1701.02434</a>.
+</div>
+<div id="ref-bickel1998" class="csl-entry" role="listitem">
+Bickel, Peter J., Ya’acov Ritov, and Tobias Rydén. 1998. <span>“Asymptotic Normality of the Maximum-Likelihood Estimator for General Hidden <span>Markov</span> Models.”</span> <em>The Annals of Statistics</em> 26 (4): 1614–35. <a href="https://doi.org/10.1214/aos/1024691255">https://doi.org/10.1214/aos/1024691255</a>.
+</div>
+<div id="ref-blei2017" class="csl-entry" role="listitem">
+Blei, David M., Alp Kucukelbir, and Jon D. McAuliffe. 2017. <span>“Variational Inference: A Review for Statisticians.”</span> <em>Journal of the American Statistical Association</em> 112 (518): 859–77. <a href="https://doi.org/10.1080/01621459.2017.1285773">https://doi.org/10.1080/01621459.2017.1285773</a>.
+</div>
+<div id="ref-box2015" class="csl-entry" role="listitem">
+Box, George E. P., Gwilym M. Jenkins, Gregory C. Reinsel, and Greta M. Ljung. 2015. <em>Time Series Analysis: Forecasting and Control</em>. 5th ed. Wiley.
+</div>
+<div id="ref-handbook2011" class="csl-entry" role="listitem">
+Brooks, Steve, Andrew Gelman, Galin Jones, and Xiao-Li Meng, eds. 2011. <em>Handbook of <span>Markov</span> Chain <span>Monte Carlo</span></em>. CRC Press. <a href="https://doi.org/10.1201/b10905">https://doi.org/10.1201/b10905</a>.
+</div>
+<div id="ref-cappe2011" class="csl-entry" role="listitem">
+Cappé, Olivier. 2011. <span>“Online EM Algorithm for Hidden <span>Markov</span> Models.”</span> <em>Journal of Computational and Graphical Statistics</em> 20 (3): 728–49. <a href="https://doi.org/10.1198/jcgs.2011.09109">https://doi.org/10.1198/jcgs.2011.09109</a>.
+</div>
+<div id="ref-cappe2005" class="csl-entry" role="listitem">
+Cappé, Olivier, Eric Moulines, and Tobias Rydén. 2005. <em>Inference in Hidden <span>Markov</span> Models</em>. Springer. <a href="https://doi.org/10.1007/0-387-28982-8">https://doi.org/10.1007/0-387-28982-8</a>.
+</div>
+<div id="ref-carpenter2017" class="csl-entry" role="listitem">
+Carpenter, Bob, Andrew Gelman, Matthew D. Hoffman, et al. 2017. <span>“<span>Stan</span>: A Probabilistic Programming Language.”</span> <em>Journal of Statistical Software</em> 76 (1): 1–32. <a href="https://doi.org/10.18637/jss.v076.i01">https://doi.org/10.18637/jss.v076.i01</a>.
+</div>
+<div id="ref-carterkohn1994" class="csl-entry" role="listitem">
+Carter, C. K., and R. Kohn. 1994. <span>“On <span>Gibbs</span> Sampling for State Space Models.”</span> <em>Biometrika</em> 81 (3): 541–53. <a href="https://doi.org/10.1093/biomet/81.3.541">https://doi.org/10.1093/biomet/81.3.541</a>.
+</div>
+<div id="ref-chib1996" class="csl-entry" role="listitem">
+Chib, Siddhartha. 1996. <span>“Calculating Posterior Distributions and Modal Estimates in <span>Markov</span> Mixture Models.”</span> <em>Journal of Econometrics</em> 75 (1): 79–97. <a href="https://doi.org/10.1016/0304-4076(95)01770-4">https://doi.org/10.1016/0304-4076(95)01770-4</a>.
+</div>
+<div id="ref-chopin2013" class="csl-entry" role="listitem">
+Chopin, N., P. E. Jacob, and O. Papaspiliopoulos. 2013. <span>“<span>SMC</span><span class="math inline">\(^2\)</span>: An Efficient Algorithm for Sequential Analysis of State Space Models.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 75 (3): 397–426. <a href="https://doi.org/10.1111/j.1467-9868.2012.01046.x">https://doi.org/10.1111/j.1467-9868.2012.01046.x</a>.
+</div>
+<div id="ref-dean2014" class="csl-entry" role="listitem">
+Dean, Thomas A., Sumeetpal S. Singh, Ajay Jasra, and Gareth W. Peters. 2014. <span>“Parameter Estimation for Hidden <span>Markov</span> Models with Intractable Likelihoods.”</span> <em>Scandinavian Journal of Statistics</em> 41 (4): 970–87. <a href="https://doi.org/10.1111/sjos.12077">https://doi.org/10.1111/sjos.12077</a>.
+</div>
+<div id="ref-delmoral2006" class="csl-entry" role="listitem">
+Del Moral, Pierre, Arnaud Doucet, and Ajay Jasra. 2006. <span>“Sequential <span>Monte Carlo</span> Samplers.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 68 (3): 411–36. <a href="https://doi.org/10.1111/j.1467-9868.2006.00553.x">https://doi.org/10.1111/j.1467-9868.2006.00553.x</a>.
+</div>
+<div id="ref-dempster1977" class="csl-entry" role="listitem">
+Dempster, A. P., N. M. Laird, and D. B. Rubin. 1977. <span>“Maximum Likelihood from Incomplete Data via the <span>EM</span> Algorithm.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 39 (1): 1–22. <a href="https://doi.org/10.1111/j.2517-6161.1977.tb01600.x">https://doi.org/10.1111/j.2517-6161.1977.tb01600.x</a>.
+</div>
+<div id="ref-duane1987" class="csl-entry" role="listitem">
+Duane, Simon, A. D. Kennedy, Brian J. Pendleton, and Duncan Roweth. 1987. <span>“Hybrid <span>Monte Carlo</span>.”</span> <em>Physics Letters B</em> 195 (2): 216–22. <a href="https://doi.org/10.1016/0370-2693(87)91197-X">https://doi.org/10.1016/0370-2693(87)91197-X</a>.
+</div>
+<div id="ref-rcppbook2013" class="csl-entry" role="listitem">
+Eddelbuettel, Dirk. 2013. <em>Seamless <span>R</span> and <span>C++</span> Integration with <span>Rcpp</span></em>. Springer. <a href="https://doi.org/10.1007/978-1-4614-6868-4">https://doi.org/10.1007/978-1-4614-6868-4</a>.
+</div>
+<div id="ref-rcppintro2018" class="csl-entry" role="listitem">
+Eddelbuettel, Dirk, and James Joseph Balamuta. 2018. <span>“Extending <span>R</span> with <span>C++</span>: A Brief Introduction to <span>Rcpp</span>.”</span> <em>The American Statistician</em> 72 (1): 28–36. <a href="https://doi.org/10.1080/00031305.2017.1375990">https://doi.org/10.1080/00031305.2017.1375990</a>.
+</div>
+<div id="ref-rcpp2011" class="csl-entry" role="listitem">
+Eddelbuettel, Dirk, and Romain François. 2011. <span>“<span>Rcpp</span>: Seamless <span>R</span> and <span>C++</span> Integration.”</span> <em>Journal of Statistical Software</em> 40 (8): 1–18. <a href="https://doi.org/10.18637/jss.v040.i08">https://doi.org/10.18637/jss.v040.i08</a>.
+</div>
+<div id="ref-rcpparmadillo2014" class="csl-entry" role="listitem">
+Eddelbuettel, Dirk, and Conrad Sanderson. 2014. <span>“<span>RcppArmadillo</span>: Accelerating <span>R</span> with High-Performance <span>C++</span> Linear Algebra.”</span> <em>Computational Statistics &amp; Data Analysis</em> 71: 1054–63. <a href="https://doi.org/10.1016/j.csda.2013.02.005">https://doi.org/10.1016/j.csda.2013.02.005</a>.
+</div>
+<div id="ref-foti2014" class="csl-entry" role="listitem">
+Foti, Nicholas J., Jason Xu, Dillon Laird, and Emily B. Fox. 2014. <span>“Stochastic Variational Inference for Hidden <span>Markov</span> Models.”</span> <em>Advances in Neural Information Processing Systems 27</em>, 3599–607. <a href="https://papers.nips.cc/paper/5560-stochastic-variational-inference-for-hidden-markov-models">https://papers.nips.cc/paper/5560-stochastic-variational-inference-for-hidden-markov-models</a>.
+</div>
+<div id="ref-fox2011" class="csl-entry" role="listitem">
+Fox, Emily B., Erik B. Sudderth, Michael I. Jordan, and Alan S. Willsky. 2011. <span>“A Sticky <span>HDP-HMM</span> with Application to Speaker Diarization.”</span> <em>The Annals of Applied Statistics</em> 5 (2A): 1020–56. <a href="https://doi.org/10.1214/10-AOAS395">https://doi.org/10.1214/10-AOAS395</a>.
+</div>
+<div id="ref-fruhwirth2006" class="csl-entry" role="listitem">
+Frühwirth-Schnatter, Sylvia. 2006. <em>Finite Mixture and <span>Markov</span> Switching Models</em>. Springer. <a href="https://doi.org/10.1007/978-0-387-35768-3">https://doi.org/10.1007/978-0-387-35768-3</a>.
+</div>
+<div id="ref-gelfandsmith1990" class="csl-entry" role="listitem">
+Gelfand, Alan E., and Adrian F. M. Smith. 1990. <span>“Sampling-Based Approaches to Calculating Marginal Densities.”</span> <em>Journal of the American Statistical Association</em> 85 (410): 398–409. <a href="https://doi.org/10.1080/01621459.1990.10476213">https://doi.org/10.1080/01621459.1990.10476213</a>.
+</div>
+<div id="ref-gelman2006" class="csl-entry" role="listitem">
+Gelman, Andrew. 2006. <span>“Prior Distributions for Variance Parameters in Hierarchical Models (Comment on Article by Browne and Draper).”</span> <em>Bayesian Analysis</em> 1 (3): 515–34. <a href="https://doi.org/10.1214/06-BA117A">https://doi.org/10.1214/06-BA117A</a>.
+</div>
+<div id="ref-bda3" class="csl-entry" role="listitem">
+Gelman, Andrew, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. 2013. <em><span>Bayesian</span> Data Analysis</em>. 3rd ed. CRC Press. <a href="https://doi.org/10.1201/b16018">https://doi.org/10.1201/b16018</a>.
+</div>
+<div id="ref-gelmanrubin1992" class="csl-entry" role="listitem">
+Gelman, Andrew, and Donald B. Rubin. 1992. <span>“Inference from Iterative Simulation Using Multiple Sequences.”</span> <em>Statistical Science</em> 7 (4): 457–72. <a href="https://doi.org/10.1214/ss/1177011136">https://doi.org/10.1214/ss/1177011136</a>.
+</div>
+<div id="ref-gelman2020" class="csl-entry" role="listitem">
+Gelman, Andrew, Aki Vehtari, Daniel Simpson, et al. 2020. <span>“<span>Bayesian</span> Workflow.”</span> <em>arXiv Preprint</em>, ahead of print. <a href="https://doi.org/10.48550/arXiv.2011.01808">https://doi.org/10.48550/arXiv.2011.01808</a>.
+</div>
+<div id="ref-geman1984" class="csl-entry" role="listitem">
+Geman, Stuart, and Donald Geman. 1984. <span>“Stochastic Relaxation, <span>Gibbs</span> Distributions, and the <span>Bayesian</span> Restoration of Images.”</span> <em>IEEE Transactions on Pattern Analysis and Machine Intelligence</em> PAMI–6 (6): 721–41. <a href="https://doi.org/10.1109/TPAMI.1984.4767596">https://doi.org/10.1109/TPAMI.1984.4767596</a>.
+</div>
+<div id="ref-gordon1993" class="csl-entry" role="listitem">
+Gordon, N. J., D. J. Salmond, and A. F. M. Smith. 1993. <span>“Novel Approach to Nonlinear/Non-Gaussian <span>Bayesian</span> State Estimation.”</span> <em>IEE Proceedings F Radar and Signal Processing</em> 140 (2): 107–13. <a href="https://doi.org/10.1049/ip-f-2.1993.0015">https://doi.org/10.1049/ip-f-2.1993.0015</a>.
+</div>
+<div id="ref-green1995" class="csl-entry" role="listitem">
+Green, Peter J. 1995. <span>“Reversible Jump <span>Markov</span> Chain <span>Monte Carlo</span> Computation and <span>Bayesian</span> Model Determination.”</span> <em>Biometrika</em> 82 (4): 711–32. <a href="https://doi.org/10.1093/biomet/82.4.711">https://doi.org/10.1093/biomet/82.4.711</a>.
+</div>
+<div id="ref-gronau2017" class="csl-entry" role="listitem">
+Gronau, Quentin F., Alexandra Sarafoglou, Dora Matzke, et al. 2017. <span>“A Tutorial on Bridge Sampling.”</span> <em>Journal of Mathematical Psychology</em> 81: 80–97. <a href="https://doi.org/10.1016/j.jmp.2017.09.005">https://doi.org/10.1016/j.jmp.2017.09.005</a>.
+</div>
+<div id="ref-haario2001" class="csl-entry" role="listitem">
+Haario, Heikki, Eero Saksman, and Johanna Tamminen. 2001. <span>“An Adaptive <span>Metropolis</span> Algorithm.”</span> <em>Bernoulli</em> 7 (2): 223–42. <a href="https://doi.org/10.2307/3318737">https://doi.org/10.2307/3318737</a>.
+</div>
+<div id="ref-hastings1970" class="csl-entry" role="listitem">
+Hastings, W. K. 1970. <span>“<span>Monte Carlo</span> Sampling Methods Using <span>Markov</span> Chains and Their Applications.”</span> <em>Biometrika</em> 57 (1): 97–109. <a href="https://doi.org/10.1093/biomet/57.1.97">https://doi.org/10.1093/biomet/57.1.97</a>.
+</div>
+<div id="ref-hoffman2014" class="csl-entry" role="listitem">
+Hoffman, Matthew D., and Andrew Gelman. 2014. <span>“The <span>No-U-Turn</span> Sampler: Adaptively Setting Path Lengths in <span>Hamiltonian</span> <span>Monte Carlo</span>.”</span> <em>Journal of Machine Learning Research</em> 15 (47): 1593–623. <a href="https://jmlr.org/papers/v15/hoffman14a.html">https://jmlr.org/papers/v15/hoffman14a.html</a>.
+</div>
+<div id="ref-hsu2012" class="csl-entry" role="listitem">
+Hsu, Daniel, Sham M. Kakade, and Tong Zhang. 2012. <span>“A Spectral Algorithm for Learning Hidden <span>Markov</span> Models.”</span> <em>Journal of Computer and System Sciences</em> 78 (5): 1460–80. <a href="https://doi.org/10.1016/j.jcss.2011.12.025">https://doi.org/10.1016/j.jcss.2011.12.025</a>.
+</div>
+<div id="ref-hyndman2018" class="csl-entry" role="listitem">
+Hyndman, Rob J., and George Athanasopoulos. 2018. <em>Forecasting: Principles and Practice</em>. 2nd ed. OTexts. <a href="https://otexts.com/fpp2/">https://otexts.com/fpp2/</a>.
+</div>
+<div id="ref-jasra2005" class="csl-entry" role="listitem">
+Jasra, A., C. C. Holmes, and D. A. Stephens. 2005. <span>“<span>Markov</span> Chain <span>Monte Carlo</span> Methods and the Label Switching Problem in <span>Bayesian</span> Mixture Modeling.”</span> <em>Statistical Science</em> 20 (1): 50–67. <a href="https://doi.org/10.1214/088342305000000016">https://doi.org/10.1214/088342305000000016</a>.
+</div>
+<div id="ref-juang1990" class="csl-entry" role="listitem">
+Juang, B.-H., and L. R. Rabiner. 1990. <span>“The Segmental k-Means Algorithm for Estimating Parameters of Hidden <span>Markov</span> Models.”</span> <em>IEEE Transactions on Acoustics, Speech, and Signal Processing</em> 38 (9): 1639–41. <a href="https://doi.org/10.1109/29.60082">https://doi.org/10.1109/29.60082</a>.
+</div>
+<div id="ref-kassraftery1995" class="csl-entry" role="listitem">
+Kass, Robert E., and Adrian E. Raftery. 1995. <span>“Bayes Factors.”</span> <em>Journal of the American Statistical Association</em> 90 (430): 773–95. <a href="https://doi.org/10.1080/01621459.1995.10476572">https://doi.org/10.1080/01621459.1995.10476572</a>.
+</div>
+<div id="ref-leroux1992" class="csl-entry" role="listitem">
+Leroux, Brian G. 1992. <span>“Maximum-Likelihood Estimation for Hidden <span>Markov</span> Models.”</span> <em>Stochastic Processes and Their Applications</em> 40 (1): 127–43. <a href="https://doi.org/10.1016/0304-4149(92)90141-C">https://doi.org/10.1016/0304-4149(92)90141-C</a>.
+</div>
+<div id="ref-louis1982" class="csl-entry" role="listitem">
+Louis, Thomas A. 1982. <span>“Finding the Observed Information Matrix When Using the <span>EM</span> Algorithm.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 44 (2): 226–33. <a href="https://doi.org/10.1111/j.2517-6161.1982.tb01203.x">https://doi.org/10.1111/j.2517-6161.1982.tb01203.x</a>.
+</div>
+<div id="ref-ma2017" class="csl-entry" role="listitem">
+Ma, Yi-An, Nicholas J. Foti, and Emily B. Fox. 2017. <span>“Stochastic Gradient <span>MCMC</span> Methods for Hidden <span>Markov</span> Models.”</span> <em>Proceedings of the 34th International Conference on Machine Learning</em> 70: 2265–74. <a href="https://proceedings.mlr.press/v70/ma17a.html">https://proceedings.mlr.press/v70/ma17a.html</a>.
+</div>
+<div id="ref-mcelreath2020" class="csl-entry" role="listitem">
+McElreath, Richard. 2020. <em>Statistical Rethinking: A <span>Bayesian</span> Course with Examples in <span>R</span> and <span>Stan</span></em>. 2nd ed. CRC Press. <a href="https://doi.org/10.1201/9780429029608">https://doi.org/10.1201/9780429029608</a>.
+</div>
+<div id="ref-mengwong1996" class="csl-entry" role="listitem">
+Meng, Xiao-Li, and Wing Hung Wong. 1996. <span>“Simulating Ratios of Normalizing Constants via a Simple Identity: A Theoretical Exploration.”</span> <em>Statistica Sinica</em> 6 (4): 831–60. <a href="https://www3.stat.sinica.edu.tw/statistica/J6N4/j6n43/j6n43.htm">https://www3.stat.sinica.edu.tw/statistica/J6N4/j6n43/j6n43.htm</a>.
+</div>
+<div id="ref-metropolis1953" class="csl-entry" role="listitem">
+Metropolis, Nicholas, Arianna W. Rosenbluth, Marshall N. Rosenbluth, Augusta H. Teller, and Edward Teller. 1953. <span>“Equation of State Calculations by Fast Computing Machines.”</span> <em>The Journal of Chemical Physics</em> 21 (6): 1087–92. <a href="https://doi.org/10.1063/1.1699114">https://doi.org/10.1063/1.1699114</a>.
+</div>
+<div id="ref-neal2011" class="csl-entry" role="listitem">
+Neal, Radford M. 2011. <span>“<span>MCMC</span> Using <span>Hamiltonian</span> Dynamics.”</span> In <em>Handbook of <span>Markov</span> Chain <span>Monte Carlo</span></em>, edited by Steve Brooks, Andrew Gelman, Galin L. Jones, and Xiao-Li Meng. CRC Press. <a href="https://doi.org/10.1201/b10905-6">https://doi.org/10.1201/b10905-6</a>.
+</div>
+<div id="ref-writingrext" class="csl-entry" role="listitem">
+R Core Team. 2026. <em>Writing <span>R</span> Extensions</em>. R Foundation for Statistical Computing. <a href="https://cran.r-project.org/doc/manuals/r-release/R-exts.html">https://cran.r-project.org/doc/manuals/r-release/R-exts.html</a>.
+</div>
+<div id="ref-rabiner1989" class="csl-entry" role="listitem">
+Rabiner, L. R. 1989. <span>“A Tutorial on Hidden <span>Markov</span> Models and Selected Applications in Speech Recognition.”</span> <em>Proceedings of the IEEE</em> 77 (2): 257–86. <a href="https://doi.org/10.1109/5.18626">https://doi.org/10.1109/5.18626</a>.
+</div>
+<div id="ref-robertcasella2004" class="csl-entry" role="listitem">
+Robert, Christian P., and George Casella. 2004. <em><span>Monte Carlo</span> Statistical Methods</em>. 2nd ed. Springer. <a href="https://doi.org/10.1007/978-1-4757-4145-2">https://doi.org/10.1007/978-1-4757-4145-2</a>.
+</div>
+<div id="ref-robert2000" class="csl-entry" role="listitem">
+Robert, Christian P., Tobias Rydén, and D. M. Titterington. 2000. <span>“<span>Bayesian</span> Inference in Hidden <span>Markov</span> Models Through the Reversible Jump <span>Markov</span> Chain <span>Monte Carlo</span> Method.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 62 (1): 57–75. <a href="https://doi.org/10.1111/1467-9868.00219">https://doi.org/10.1111/1467-9868.00219</a>.
+</div>
+<div id="ref-roberts1997" class="csl-entry" role="listitem">
+Roberts, G. O., A. Gelman, and W. R. Gilks. 1997. <span>“Weak Convergence and Optimal Scaling of Random Walk <span>Metropolis</span> Algorithms.”</span> <em>The Annals of Applied Probability</em> 7 (1): 110–20. <a href="https://doi.org/10.1214/aoap/1034625254">https://doi.org/10.1214/aoap/1034625254</a>.
+</div>
+<div id="ref-rubin1981" class="csl-entry" role="listitem">
+Rubin, Donald B. 1981. <span>“Estimation in Parallel Randomized Experiments.”</span> <em>Journal of Educational Statistics</em> 6 (4): 377–401. <a href="https://doi.org/10.3102/10769986006004377">https://doi.org/10.3102/10769986006004377</a>.
+</div>
+<div id="ref-ryden2008" class="csl-entry" role="listitem">
+Rydén, Tobias. 2008. <span>“<span>EM</span> Versus <span>Markov</span> Chain <span>Monte Carlo</span> for Estimation of Hidden <span>Markov</span> Models: A Computational Perspective.”</span> <em>Bayesian Analysis</em> 3 (4): 659–88. <a href="https://doi.org/10.1214/08-BA326">https://doi.org/10.1214/08-BA326</a>.
+</div>
+<div id="ref-armadillo2016" class="csl-entry" role="listitem">
+Sanderson, Conrad, and Ryan Curtin. 2016. <span>“<span>Armadillo</span>: A Template-Based <span>C++</span> Library for Linear Algebra.”</span> <em>The Journal of Open Source Software</em> 1 (2): 26. <a href="https://doi.org/10.21105/joss.00026">https://doi.org/10.21105/joss.00026</a>.
+</div>
+<div id="ref-scott2002" class="csl-entry" role="listitem">
+Scott, Steven L. 2002. <span>“<span>Bayesian</span> Methods for Hidden <span>Markov</span> Models.”</span> <em>Journal of the American Statistical Association</em> 97 (457): 337–51. <a href="https://doi.org/10.1198/016214502753479464">https://doi.org/10.1198/016214502753479464</a>.
+</div>
+<div id="ref-stephens2000" class="csl-entry" role="listitem">
+Stephens, Matthew. 2000. <span>“Dealing with Label Switching in Mixture Models.”</span> <em>Journal of the Royal Statistical Society Series B: Statistical Methodology</em> 62 (4): 795–809. <a href="https://doi.org/10.1111/1467-9868.00265">https://doi.org/10.1111/1467-9868.00265</a>.
+</div>
+<div id="ref-talts2018" class="csl-entry" role="listitem">
+Talts, Sean, Michael Betancourt, Daniel Simpson, Aki Vehtari, and Andrew Gelman. 2018. <span>“Validating <span>Bayesian</span> Inference Algorithms with Simulation-Based Calibration.”</span> <em>arXiv Preprint</em>, ahead of print. <a href="https://doi.org/10.48550/arXiv.1804.06788">https://doi.org/10.48550/arXiv.1804.06788</a>.
+</div>
+<div id="ref-teh2006" class="csl-entry" role="listitem">
+Teh, Yee Whye, Michael I Jordan, Matthew J Beal, and David M Blei. 2006. <span>“Hierarchical <span>Dirichlet</span> Processes.”</span> <em>Journal of the American Statistical Association</em> 101 (476): 1566–81. <a href="https://doi.org/10.1198/016214506000000302">https://doi.org/10.1198/016214506000000302</a>.
+</div>
+<div id="ref-vangael2008" class="csl-entry" role="listitem">
+Van Gael, Jurgen, Yunus Saatci, Yee Whye Teh, and Zoubin Ghahramani. 2008. <span>“Beam Sampling for the Infinite Hidden <span>Markov</span> Model.”</span> <em>Proceedings of the 25th International Conference on Machine Learning</em>, 1088–95. <a href="https://doi.org/10.1145/1390156.1390293">https://doi.org/10.1145/1390156.1390293</a>.
+</div>
+<div id="ref-varin2011" class="csl-entry" role="listitem">
+Varin, Cristiano, Nancy Reid, and David Firth. 2011. <span>“An Overview of Composite Likelihood Methods.”</span> <em>Statistica Sinica</em> 21 (1): 5–42. <a href="https://www3.stat.sinica.edu.tw/statistica/j21n1/J21N11/J21N11.html">https://www3.stat.sinica.edu.tw/statistica/j21n1/J21N11/J21N11.html</a>.
+</div>
+<div id="ref-vehtari2017" class="csl-entry" role="listitem">
+Vehtari, Aki, Andrew Gelman, and Jonah Gabry. 2017. <span>“Practical <span>Bayesian</span> Model Evaluation Using Leave-One-Out Cross-Validation and <span>WAIC</span>.”</span> <em>Statistics and Computing</em> 27 (5): 1413–32. <a href="https://doi.org/10.1007/s11222-016-9696-4">https://doi.org/10.1007/s11222-016-9696-4</a>.
+</div>
+<div id="ref-vehtari2021" class="csl-entry" role="listitem">
+Vehtari, Aki, Andrew Gelman, Daniel Simpson, Bob Carpenter, and Paul-Christian Bürkner. 2021. <span>“Rank-Normalization, Folding, and Localization: An Improved <span class="math inline">\(\widehat{R}\)</span> for Assessing Convergence of <span>MCMC</span>.”</span> <em>Bayesian Analysis</em> 16 (2): 667–718. <a href="https://doi.org/10.1214/20-BA1221">https://doi.org/10.1214/20-BA1221</a>.
+</div>
+<div id="ref-visser2010" class="csl-entry" role="listitem">
+Visser, Ingmar, and Maarten Speekenbrink. 2010. <span>“<span class="nocase">depmixS4</span>: An <span>R</span> Package for Hidden <span>Markov</span> Models.”</span> <em>Journal of Statistical Software</em> 36 (7): 1–21. <a href="https://doi.org/10.18637/jss.v036.i07">https://doi.org/10.18637/jss.v036.i07</a>.
+</div>
+<div id="ref-viterbi1967" class="csl-entry" role="listitem">
+Viterbi, A. 1967. <span>“Error Bounds for Convolutional Codes and an Asymptotically Optimum Decoding Algorithm.”</span> <em>IEEE Transactions on Information Theory</em> 13 (2): 260–69. <a href="https://doi.org/10.1109/TIT.1967.1054010">https://doi.org/10.1109/TIT.1967.1054010</a>.
+</div>
+<div id="ref-watanabe2010" class="csl-entry" role="listitem">
+Watanabe, Sumio. 2010. <span>“Asymptotic Equivalence of <span>Bayes</span> Cross Validation and Widely Applicable Information Criterion in Singular Learning Theory.”</span> <em>Journal of Machine Learning Research</em> 11 (116): 3571–94. <a href="https://jmlr.org/papers/v11/watanabe10a.html">https://jmlr.org/papers/v11/watanabe10a.html</a>.
+</div>
+<div id="ref-advr2019" class="csl-entry" role="listitem">
+Wickham, Hadley. 2019. <em><span>Advanced R</span></em>. 2nd ed. CRC Press. <a href="https://doi.org/10.1201/9781351201315">https://doi.org/10.1201/9781351201315</a>.
+</div>
+<div id="ref-rpackages2023" class="csl-entry" role="listitem">
+Wickham, Hadley, and Jennifer Bryan. 2023. <em><span>R</span> Packages</em>. 2nd ed. O’Reilly. <a href="https://r-pkgs.org">https://r-pkgs.org</a>.
+</div>
+<div id="ref-zucchini2016" class="csl-entry" role="listitem">
+Zucchini, Walter, Iain L. MacDonald, and Roland Langrock. 2016. <em>Hidden <span>Markov</span> Models for Time Series: An Introduction Using <span>R</span></em>. 2nd ed. CRC Press. <a href="https://doi.org/10.1201/b20790">https://doi.org/10.1201/b20790</a>.
+</div>
+</div>
 
 
-<!-- -->
-
-</section>
 </section>
 
-</main> <!-- /main -->
+<a onclick="window.scrollTo(0, 0); return false;" role="button" id="quarto-back-to-top"><i class="bi bi-arrow-up"></i> Back to top</a></main> <!-- /main -->
+<script>
+(function () {
+  var m = document.querySelector('meta[name="quarto:offset"]');
+  var s = document.createElement("script");
+  s.src = (m ? m.content : "./") + "assets/viz.js"; document.body.appendChild(s);
+})();
+</script>
 <script id="quarto-html-after-body" type="application/javascript">
   window.document.addEventListener("DOMContentLoaded", function (event) {
     const icon = "";
@@ -388,65 +725,33 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
       });
       clipboardModal.on('success', onCopySuccess);
     }
-    const viewSource = window.document.getElementById('quarto-view-source') ||
-                       window.document.getElementById('quarto-code-tools-source');
-    if (viewSource) {
-      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
-      viewSource.addEventListener("click", function(e) {
-        if (sourceUrl) {
-          // rstudio viewer pane
-          if (/\bcapabilities=\b/.test(window.location)) {
-            window.open(sourceUrl);
-          } else {
-            window.location.href = sourceUrl;
-          }
-        } else {
-          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
-          modal.show();
-        }
-        return false;
-      });
-    }
-    function toggleCodeHandler(show) {
-      return function(e) {
-        const detailsSrc = window.document.querySelectorAll(".cell > details > .sourceCode");
-        for (let i=0; i<detailsSrc.length; i++) {
-          const details = detailsSrc[i].parentElement;
-          if (show) {
-            details.open = true;
-          } else {
-            details.removeAttribute("open");
-          }
-        }
-        const cellCodeDivs = window.document.querySelectorAll(".cell > .sourceCode");
-        const fromCls = show ? "hidden" : "unhidden";
-        const toCls = show ? "unhidden" : "hidden";
-        for (let i=0; i<cellCodeDivs.length; i++) {
-          const codeDiv = cellCodeDivs[i];
-          if (codeDiv.classList.contains(fromCls)) {
-            codeDiv.classList.remove(fromCls);
-            codeDiv.classList.add(toCls);
-          } 
-        }
-        return false;
-      }
-    }
-    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
-    if (hideAllCode) {
-      hideAllCode.addEventListener("click", toggleCodeHandler(false));
-    }
-    const showAllCode = window.document.getElementById("quarto-show-all-code");
-    if (showAllCode) {
-      showAllCode.addEventListener("click", toggleCodeHandler(true));
-    }
       var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
       var mailtoRegex = new RegExp(/^mailto:/);
-        var filterRegex = new RegExp('/' + window.location.host + '/');
+        var filterRegex = new RegExp("https:\/\/donniezvadah\.github\.io\/R_programming\/");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
       var isInternal = (href) => {
           return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
       }
       // Inspect non-navigation links and adorn them if external
-     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
       for (var i=0; i<links.length; i++) {
         const link = links[i];
         if (!isInternal(link.href)) {
@@ -460,8 +765,70 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
             if (link.getAttribute("rel") === null) {
               link.setAttribute("rel", "noopener");
             }
+            describeNewWindow(link);
+          if (!link.classList.contains('no-external-icon')) {
+          }
         }
       }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
     function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
       const config = {
         allowHTML: true,
@@ -475,6 +842,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
         interactiveBorder: 10,
         theme: 'quarto',
         placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
       };
       if (contentFn) {
         config.content = contentFn;
@@ -637,44 +1005,54 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
           const lineIds = lines.map((line) => {
             return targetCell + "-" + line;
           })
-          let top = null;
-          let height = null;
-          let parent = null;
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
           if (lineIds.length > 0) {
-              //compute the position of the single el (top and bottom and make a div)
-              const el = window.document.getElementById(lineIds[0]);
-              top = el.offsetTop;
-              height = el.offsetHeight;
-              parent = el.parentElement.parentElement;
-            if (lineIds.length > 1) {
-              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
-              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
-              height = bottom - top;
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
             }
-            if (top !== null && height !== null && parent !== null) {
-              // cook up a div (if necessary) and position it 
-              let div = window.document.getElementById("code-annotation-line-highlight");
-              if (div === null) {
-                div = window.document.createElement("div");
-                div.setAttribute("id", "code-annotation-line-highlight");
-                div.style.position = 'absolute';
-                parent.appendChild(div);
-              }
-              div.style.top = top - 2 + "px";
-              div.style.height = height + 4 + "px";
-              div.style.left = 0;
-              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
-              if (gutterDiv === null) {
-                gutterDiv = window.document.createElement("div");
-                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
-                gutterDiv.style.position = 'absolute';
-                const codeCell = window.document.getElementById(targetCell);
-                const gutter = codeCell.querySelector('.code-annotation-gutter');
-                gutter.appendChild(gutterDiv);
-              }
-              gutterDiv.style.top = top - 2 + "px";
-              gutterDiv.style.height = height + 4 + "px";
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
             }
+            placeBand(gutterDiv, el, lastEl);
             selectedAnnoteEl = annoteEl;
           }
         };
@@ -773,74 +1151,32 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     }
   });
   </script>
-<nav class="page-navigation">
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
   <div class="nav-page nav-page-previous">
-      <a href="./Forecasting.html" class="pagination-link" aria-label="Time Series Analysis and Forecasting of Air Passengers">
-        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Time Series Analysis and Forecasting of Air Passengers</span></span>
-      </a>          
   </div>
   <div class="nav-page nav-page-next">
+      <a href="./authors.html" class="pagination-link" aria-label="Authors">
+        <span class="nav-page-text">Authors</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
   </div>
-</nav><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Code &amp; Data Resources"</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>This appendix lists the standalone **R scripts** and **datasets** that accompany the book. You can open these files directly in your IDE, or source/load them from R.</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="fu">## R Scripts</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>The following <span class="in">`.R`</span> files live in the project root:</span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`Intros.R`</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`Statistical_Modeling.R`</span></span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`data Exploration.R`</span></span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`data_pipeline.R`</span></span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`dlyr.R`</span></span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`ggplot.R`</span></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`mixture_normal.R`</span></span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`some_examples.R`</span></span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a><span class="fu">### Using the scripts</span></span>
-<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a><span class="in">```r</span></span>
-<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a><span class="co"># From within the project root</span></span>
-<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a><span class="fu">source</span>(<span class="st">"Intros.R"</span>)</span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a><span class="fu">source</span>(<span class="st">"Statistical_Modeling.R"</span>)</span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a><span class="co"># ...and so on for other scripts</span></span>
-<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>You can copy relevant functions or code chunks from these scripts into your own analysis projects.</span>
-<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a><span class="fu">## Datasets</span></span>
-<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>All example datasets are stored in the <span class="in">`datasets/`</span> folder:</span>
-<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv`</span></span>
-<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`datasets/health_bioinformatics.json`</span></span>
-<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span><span class="in">`datasets/system_design.xlsx`</span></span>
-<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a><span class="fu">### Loading the datasets in R</span></span>
-<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a><span class="in">```r</span></span>
-<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a><span class="co"># CSV data (finance/insurance)</span></span>
-<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>finance_data <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(</span>
-<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>  <span class="st">"datasets/_f733a70b3d11467ca6c77f726ac01bd2_C1_M3_L1_Finance_insurance_data.csv"</span>,</span>
-<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>  <span class="at">stringsAsFactors =</span> <span class="cn">FALSE</span></span>
-<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a><span class="co"># JSON data (health / bioinformatics)</span></span>
-<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(jsonlite)</span>
-<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>health_data <span class="ot">&lt;-</span> <span class="fu">fromJSON</span>(<span class="st">"datasets/health_bioinformatics.json"</span>)</span>
-<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a><span class="co"># Excel data (system design)</span></span>
-<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(readxl)</span>
-<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a>system_design <span class="ot">&lt;-</span> <span class="fu">read_excel</span>(<span class="st">"datasets/system_design.xlsx"</span>)</span>
-<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>These data files are used throughout the course for demonstrations and exercises. Feel free to explore them interactively as you read the chapters.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
-</div></div></div></div></div>
+</nav>
 </div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>© 2025–2026 Donald Zvada and Dr Precious Mdlongwa</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+<p>Built with Quarto, R and Rcpp</p>
+</div>
+  </div>
+</footer>
 
 
 
